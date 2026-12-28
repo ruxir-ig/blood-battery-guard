@@ -1,0 +1,140 @@
+{
+  "tested_commit": "8fc04dfdc5942bd2d803f1204f1633ad6826740a",
+  "system": "CachyOS x86-64, Linux 7.4, i7-13620H, Blood 0.0.25, Clang 23",
+  "column_order": [
+    "Python battery-guard",
+    "blood-battery-guard"
+  ],
+  "units": "ms, cpu_ms, interval, startup and compile_ms are milliseconds. rss_kib, rss, Rss, Pss and Private_Dirty are KiB. updates and total count terminal bytes. p95 is nearest rank.",
+  "results": {
+    "idle": {
+      "Rss": [
+        {
+          "median": 13614.0,
+          "p95": 13652.0,
+          "minimum": 13592.0,
+          "maximum": 13652.0
+        },
+        {
+          "median": 2832.0,
+          "p95": 2836.0,
+          "minimum": 2828.0,
+          "maximum": 2836.0
+        }
+      ],
+      "Pss": [
+        {
+          "median": 7213.75,
+          "p95": 7447.0,
+          "minimum": 7202.0,
+          "maximum": 7447.0
+        },
+        {
+          "median": 771.5,
+          "p95": 775.0,
+          "minimum": 767.0,
+          "maximum": 775.0
+        }
+      ],
+      "Private_Dirty": [
+        {
+          "median": 6294.0,
+          "p95": 6296.0,
+          "minimum": 6292.0,
+          "maximum": 6296.0
+        },
+        {
+          "median": 752.0,
+          "p95": 756.0,
+          "minimum": 748.0,
+          "maximum": 756.0
+        }
+      ],
+      "cpu_ms": [
+        {
+          "median": 3.7492335,
+          "p95": 5.319132,
+          "minimum": 2.827973,
+          "maximum": 5.319132
+        },
+        {
+          "median": 5.366209,
+          "p95": 7.396738,
+          "minimum": 3.78454,
+          "maximum": 7.396738
+        }
+      ],
+      "switches": [
+        {
+          "median": 10.0,
+          "p95": 10.0,
+          "minimum": 10.0,
+          "maximum": 10.0
+        },
+        {
+          "median": 60.5,
+          "p95": 61.0,
+          "minimum": 60.0,
+          "maximum": 61.0
+        }
+      ]
+    },
+    "replay": {
+      "traces": 500,
+      "mismatches": 0,
+      "events": 7838,
+      "samples": 100000,
+      "example": []
+    },
+    "guardStatus": {
+      "bytes": [
+        44,
+        39
+      ],
+      "same": false,
+      "ms": [
+        {
+          "median": 32.3239585,
+          "p95": 35.444881,
+          "minimum": 22.597667,
+          "maximum": 37.83471
+        },
+        {
+          "median": 0.958459,
+          "p95": 1.057862,
+          "minimum": 0.82861,
+          "maximum": 1.107939
+        }
+      ],
+      "cpu_ms": [
+        {
+          "median": 31.958000000000002,
+          "p95": 35.082,
+          "minimum": 22.359,
+          "maximum": 37.406
+        },
+        {
+          "median": 0.8525,
+          "p95": 0.941,
+          "minimum": 0.757,
+          "maximum": 0.989
+        }
+      ],
+      "rss_kib": [
+        {
+          "median": 13348.0,
+          "p95": 13508.0,
+          "minimum": 13100.0,
+          "maximum": 13576.0
+        },
+        {
+          "median": 2650.0,
+          "p95": 2696.0,
+          "minimum": 2484.0,
+          "maximum": 2700.0
+        }
+      ],
+      "wins": 24
+    }
+  }
+}

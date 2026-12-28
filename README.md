@@ -1,88 +1,66 @@
 # blood-battery-guard
 
-Warns you when a Linux laptop is working hard on battery power.
+If you unplug your laptop during a build, how soon do you want to know? `blood-battery-guard` watches the discharge rate under Linux. When it stays high, you get a desktop alert with an estimate of how much longer the battery will last at that rate. A short spike can pass quietly.
 
-It watches how fast the battery drains instead of which programs are running, so
-games, builds, renders and training runs all count, with no list to maintain. A
-short spike stays quiet; a sustained load gets a desktop notification with the
-time left at that rate. It also warns at low charge levels. Written in
-[Blood](https://github.com/anomalyco/blood) with no package dependencies.
+## Try it without sending a notification
 
-## Build
-
-You need Blood 0.0.25 and Clang.
+Build with Blood 0.0.25, Clang and Make. The self-test and replay work even on a machine without a battery.
 
 ```sh
-make build    # produces ./blood-battery-guard
-make test     # unit tests, then black-box tests; sends no real notifications
+make build
+./blood-battery-guard --selftest
+./blood-battery-guard --status
+./blood-battery-guard --dry-run --count 5
 ```
 
-## Try it
+To simulate pulling 40 W for five readings and then plugging in, run this with the default settings.
 
-```console
-$ ./blood-battery-guard --status
-battery  55%  12.0 W  runtime~2 h 20 min  threshold=35 W
-
-$ ./blood-battery-guard --dry-run --count 10    # watch for 10 samples, only print
-$ ./blood-battery-guard --selftest              # check the rules on built-in scenarios
-$ ./blood-battery-guard --test                  # send one sample notification
-$ ./blood-battery-guard                         # watch and notify until stopped
+```sh
+printf '%s\n' 0,0,52,40,30 3,0,52,40,30 6,0,52,40,30 9,0,52,40,30 \
+  12,0,52,40,30 15,1,52,19,30 | ./blood-battery-guard --replay -
 ```
 
-`--replay` runs recorded samples through the same rules instantly, which is the
-easy way to try out a threshold. Each line is `seconds,ac,percent,watts,energy_wh`.
-Leave a field empty, or write `-`, for a reading that was missing.
+The first warning arrives at 12 seconds. With 30 Wh left and a draw of 40 W, you have about 45 minutes. The next sample triggers a charger notification. Replay reads `seconds,ac,percent,watts,energy_wh`, where `ac` is 0 on battery and 1 when plugged in. Use an empty field or `-` for a missing reading. You can also pass a filename instead of `-`.
 
-```console
-$ printf '%s\n' 0,0,52,40,30 3,0,52,40,30 6,0,52,40,30 9,0,52,40,30 12,0,52,40,30 15,1,52,19,30 |
-    ./blood-battery-guard --replay -
-t=12.0 [normal] Heavy load on battery :: Drawing 40 W - about 45 min left at this rate (52%). / Plug in if you want to keep this running.
-t=15.0 [normal] Charger connected :: Battery is charging at 19.0 W.
-events: 2
-```
+## Tune the alerts
 
-`--help` lists every option. Exit status is 0 for success, 1 for a runtime failure
-such as no battery, and 2 for bad usage, settings or replay input.
-
-## When it speaks up
-
-- **Heavy load:** the average drain over the window reaches `high_load_w`. It
-  needs at least five samples. The warning repeats every `remind_seconds` while
-  the load lasts, and re-arms once the average falls below 75% of the threshold.
-- **Critical** instead of normal urgency: the average is at least 1.8 times the
-  threshold, less than 20 minutes are left, or the charge is 10% or lower.
-- **Low battery:** once per level in `low_battery_levels` until you plug in.
-- **Charger connected:** only after a load warning that is still active.
-
-A reading that cannot be read never raises an alarm. If the power source itself
-is unknown, the sample is ignored.
-
-## Settings
-
-The file is `$XDG_CONFIG_HOME/blood-battery-guard/config.toml`, or
-`~/.config/blood-battery-guard/config.toml`. Use `--config FILE` for another one
-and `--show-config` to see what is in effect. Every key is optional; these are the
-defaults:
+Run `--show-config` to see the settings in effect. The default file lives at `$XDG_CONFIG_HOME/blood-battery-guard/config.toml`, normally `~/.config/blood-battery-guard/config.toml`. Here are the defaults.
 
 ```toml
-high_load_w = 35.0                  # average drain that counts as heavy, in watts
-window_seconds = 21.0               # averaging window, at least 4 * poll_seconds
-remind_seconds = 300.0              # repeat the warning this often
-low_battery_levels = [20, 10, 5]    # percentages
-poll_seconds = 3.0                  # time between samples, at least 0.1
-battery = ""                        # device name such as "BAT0"; empty finds it
-ac_adapter = ""                     # device name such as "AC"; empty finds it
+high_load_w = 35.0
+window_seconds = 21.0
+remind_seconds = 300.0
+low_battery_levels = [20, 10, 5]
+poll_seconds = 3.0
+battery = ""
+ac_adapter = ""
 ```
 
-Light desktop use is often 5 to 15 W. Check `--status` during your own heavy work
-to pick a threshold. A broken file in the default place prints a warning and the
-defaults are used, so a typo cannot silence the guard. A broken `--config` file is
-an error.
+- **Load.** The average must reach the threshold with at least five samples. Reminders repeat while the average stays at or above the threshold. A drop below 75% of the threshold resets the warning. Plugging in during an active warning triggers a confirmation.
+- **Urgency.** A load warning becomes critical at 1.8 times the threshold, below 20 minutes of estimated runtime, or at 10% charge or less.
+- **Low charge.** Each level alerts once until you reconnect power. An unknown power source skips the sample.
 
-## Run it in the background
+Only the keys above are supported, one per line. The polling interval must be at least 0.1 seconds and the window at least four intervals. An invalid default file triggers a warning and restores defaults. An invalid file supplied with `--config FILE` stops the program.
 
-Copy the binary to `~/.local/bin` and save this as
-`~/.config/systemd/user/blood-battery-guard.service`:
+## Memory and alert checks
+
+![The Blood monitor used 2.77 MiB of resident memory versus 13.29 MiB for the Python monitor on AC power.](docs/benchmark.png)
+
+I compared this build with the Python script it replaces on one i7-13620H laptop running CachyOS. Both read the live battery every three seconds on AC, with desktop delivery disabled. I started fresh processes four times, let them settle for a second, then sampled resident memory ten times over 30 seconds per pair.
+
+| Median per window | Blood | Python 3.14 |
+|---|---:|---:|
+| Resident memory | 2.77 MiB | 13.29 MiB |
+| CPU time | 5.37 ms | 3.75 ms |
+| Voluntary context switches | 60.5 | 10 |
+
+The memory saving was consistent. CPU time was higher, and this test cannot establish a battery-life improvement. In a separate replay of 500 synthetic traces with 100,000 readings, all 7,838 alerts agreed on time, title and urgency. The comparison excluded body text and desktop delivery.
+
+## Run it in a desktop session
+
+Run `./blood-battery-guard --test` to send one real notification. Run `./blood-battery-guard` to monitor until stopped. Delivery requires GLib’s `gdbus` and a desktop notification service. A failed delivery is logged and monitoring continues.
+
+For automatic startup, install the binary with `install -Dm755 ./blood-battery-guard ~/.local/bin/blood-battery-guard`. Save the following as `~/.config/systemd/user/blood-battery-guard.service`.
 
 ```ini
 [Unit]
@@ -99,16 +77,15 @@ RestartSec=10
 WantedBy=graphical-session.target
 ```
 
-Then run `systemctl --user enable --now blood-battery-guard`. Settings are read at
-startup, so restart the service after changing them.
+```sh
+systemctl --user daemon-reload
+systemctl --user enable --now blood-battery-guard
+```
 
-## Limitations
+Restart the service after changing settings. Use `systemctl --user disable --now blood-battery-guard` to stop automatic monitoring.
 
-- Linux only. It reads `/sys/class/power_supply`.
-- Notifications go through `gdbus` (part of GLib) and need a desktop notification
-  service. Without them the guard logs the failure and keeps running.
-- One battery. With several, it uses the first by name unless `battery` is set.
-- The battery and adapters are found once, at startup.
-- With the adapter online, any battery power counts as charging, even when a weak
-  charger cannot keep up and the battery is still draining.
-- The settings file supports only the keys above, one per line, not all of TOML.
+Devices are discovered once at startup under `/sys/class/power_supply`. The guard monitors a single battery, the first by name unless you select one such as `BAT0`. When the adapter is online, a nonzero rate can look like charging even if a weak supply cannot keep up.
+
+`make test` uses simulated notifications. Exit codes are 0 for success, 1 for runtime errors such as a missing battery, and 2 for bad usage, settings or replay data.
+
+[Measurement details](docs/measurements.json) · [Blood compiler](https://github.com/anomalyco/blood)
