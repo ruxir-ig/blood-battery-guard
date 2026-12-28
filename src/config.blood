@@ -1,0 +1,110 @@
+namespace battery_guard
+
+// The settings file: the flat `key = value` part of TOML, one setting per line.
+
+@derive(Show) pub struct ConfigError { pub message: str }
+
+pub struct ParsedConfig {
+    pub settings: Settings
+    pub warnings: Vec<str>
+}
+
+pub fn parse_config(text: str) -> ParsedConfig fails { ConfigError } {
+    let s = Settings {}
+    let warnings: Vec<str> = []
+    let line: u64 = 0
+    for raw in text.lines() {
+        line = line + 1
+        let entry = strip_comment(raw)
+        if entry.is_empty() { continue }
+        let pair = try { std.text.split_once(entry, "=")? } catch {
+            NotFound { .. } => { fail ConfigError { message: "line $line: expected `key = value`" } }
+        }
+        let key = pair.before.trim()
+        let value = pair.after.trim()
+        match key {
+            "high_load_w" => { s.high_load_w = number(key, value, line)? }
+            "window_seconds" => { s.window_seconds = number(key, value, line)? }
+            "remind_seconds" => { s.remind_seconds = number(key, value, line)? }
+            "poll_seconds" => { s.poll_seconds = number(key, value, line)? }
+            "low_battery_levels" => { s.low_battery_levels = percents(key, value, line)? }
+            "battery" => { s.battery = quoted(key, value, line)? }
+            "ac_adapter" => { s.ac_adapter = quoted(key, value, line)? }
+            _ => { warnings.push("line $line: unknown key `$key` ignored") }
+        }
+    }
+    if s.high_load_w <= 0.0 { fail ConfigError { message: "high_load_w must be above 0" } }
+    if s.poll_seconds < 0.1 { fail ConfigError { message: "poll_seconds must be at least 0.1" } }
+    // The window spans its first and last sample, so n samples need n - 1 polls.
+    if s.window_seconds < s.poll_seconds * (MIN_SAMPLES - 1).to_f64() {
+        fail ConfigError { message: "window_seconds must be at least 4 times poll_seconds" }
+    }
+    ParsedConfig { settings: move s, warnings: move warnings }
+}
+
+/// The settings as a file that `parse_config` reads back.
+pub fn show_config(s: Settings) -> str {
+    let levels = std.text.join([std.text.show(level) for level in s.low_battery_levels], ", ")
+    let out = ""
+    out.push("high_load_w = ${shortest(s.high_load_w)}\n")
+    out.push("window_seconds = ${shortest(s.window_seconds)}\n")
+    out.push("remind_seconds = ${shortest(s.remind_seconds)}\n")
+    out.push("low_battery_levels = [$levels]\n")
+    out.push("poll_seconds = ${shortest(s.poll_seconds)}\n")
+    out.push("battery = \"${s.battery}\"\n")
+    out.push("ac_adapter = \"${s.ac_adapter}\"\n")
+    out
+}
+
+priv fn shortest(x: f64) -> str {
+    let out = ""
+    std.text.push_f64_shortest(mut out, x)
+    out
+}
+
+/// The part before a `#` that is not inside quotes, trimmed.
+priv fn strip_comment(line: str) -> str {
+    let in_quotes = false
+    for i in 0..line.len() {
+        let b = line.byte(i)
+        if b == 34 { in_quotes = !in_quotes }
+        if b == 35 && !in_quotes { return line[0..i].trim() }
+    }
+    line.trim()
+}
+
+priv fn number(key: str, value: str, line: u64) -> f64 fails { ConfigError } {
+    let x = std.num.parse_f64(value) ?? -1.0
+    // Written so that NaN is refused too.
+    if x >= 0.0 && x <= 1.0e9 { return x }
+    fail ConfigError { message: "line $line: $key must be a number from 0 up, not `$value`" }
+}
+
+priv fn percents(key: str, value: str, line: u64) -> Vec<u64> fails { ConfigError } {
+    let bad = "line $line: $key must be a list of whole percentages such as [20, 10, 5]"
+    if !value.starts_with("[") || !value.ends_with("]") || value.len() < 2 {
+        fail ConfigError { message: move bad }
+    }
+    let out: Vec<u64> = []
+    let inner = value[1..value.len() - 1].clone()
+    let items = inner.split(",")
+    for i in 0..items.len() {
+        let item = items[i].trim()
+        // An empty list and a trailing comma are fine.
+        if item.is_empty() && i + 1 == items.len() { break }
+        let n = std.num.parse_u64(item) ?? 101
+        if n > 100 { fail ConfigError { message: move bad } }
+        out.push(n)
+    }
+    out
+}
+
+priv fn quoted(key: str, value: str, line: u64) -> str fails { ConfigError } {
+    if value.len() >= 2 && value.starts_with("\"") && value.ends_with("\"") {
+        let inner = value[1..value.len() - 1]
+        if !inner.contains("\"") && !inner.contains("\\") && !inner.contains("/") {
+            return inner.clone()
+        }
+    }
+    fail ConfigError { message: "line $line: $key must be a device name in double quotes" }
+}

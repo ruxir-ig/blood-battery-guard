@@ -1,0 +1,55 @@
+namespace battery_guard
+
+fn on_battery(watts: f64) -> Reading {
+    Reading { power: .Battery, percent: .Some(50), watts: .Some(watts), energy_wh: .Some(30.0) }
+}
+
+test "the average needs five samples" {
+    let g = Guard.new(Settings {})
+    for i in 0..4 { assert g.tick(i.to_f64() * 3.0, on_battery(90.0)).is_empty() }
+    let events = g.tick(12.0, on_battery(90.0))
+    assert events.len() == 1
+    assert events[0].urgency == Urgency.Critical
+}
+
+test "little time left is critical, a missing energy reading is not" {
+    let short = Reading { energy_wh: .Some(10.0), ..on_battery(40.0) }
+    let blind = Reading { energy_wh: .None, ..on_battery(40.0) }
+    assert load_event(35.0, 40.0, short).urgency == Urgency.Critical
+    assert load_event(35.0, 40.0, blind).urgency == Urgency.Normal
+    assert load_event(35.0, 40.0, blind).body.starts_with("Drawing 40 W (50%).\n")
+}
+
+test "AC power without a charge rate is not called charging" {
+    let ac = Reading { power: .Ac, percent: .Some(100), watts: .Some(0.0), energy_wh: .None }
+    assert status_line(ac, 35.0) == "AC  100%  not charging  threshold=35 W"
+    assert status_line(Reading { watts: .None, ..ac }, 35.0) == "AC  100%  charge rate unknown  threshold=35 W"
+    assert status_line(Reading { watts: .Some(19.0), ..ac }, 35.0) == "AC  100%  charging at 19.0 W  threshold=35 W"
+    assert !charger_event(.Some(0.04)).body.contains("charging at")
+    assert charger_event(.None).body == "On AC power."
+}
+
+test "minutes round before they are split into hours" {
+    assert show_minutes(.Some(34.4)) == "34 min"
+    assert show_minutes(.Some(59.7)) == "1 h 00 min"
+    assert show_minutes(.Some(119.8)) == "2 h 00 min"
+    assert show_minutes(.Some(1441.0)) == "unknown"
+    assert show_minutes(.None) == "unknown"
+}
+
+test "settings survive being shown and parsed" {
+    let s = Settings { high_load_w: 42.5, low_battery_levels: [15, 5], battery: "BAT#0" }
+    let shown = show_config(s)
+    let parsed = parse_config(shown)?
+    assert parsed.warnings.is_empty()
+    assert show_config(parsed.settings) == shown
+}
+
+test "config errors name the line" {
+    let message = try { let _ = parse_config("# ok\nhigh_load_w = nan\n")?; "" } catch {
+        ConfigError { message } => message
+    }
+    assert message.starts_with("line 2: high_load_w")
+}
+
+test "built-in scenarios pass" { assert selftest().failed == 0 }

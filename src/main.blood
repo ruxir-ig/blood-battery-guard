@@ -1,0 +1,267 @@
+namespace battery_guard
+
+pub const VERSION: str = "0.1.0"
+
+pub const HELP: str = r#"blood-battery-guard - warn when a laptop works hard on battery power
+
+Usage: blood-battery-guard [MODE] [OPTIONS]
+
+With no mode it watches the battery and sends desktop notifications when the
+average drain stays high, when the charge gets low, and when the charger is
+connected after a load warning.
+
+Modes:
+  --status          print the current power reading and exit
+  --selftest        replay built-in scenarios with default settings and check them
+  --replay FILE     run recorded samples through the rules ("-" reads stdin)
+  --show-config     print the settings in effect
+  --test            send one sample notification
+  -h, --help        show this help
+  --version         show the version
+
+Options:
+  --dry-run         print notifications instead of sending them
+  --count N         stop watching after N samples
+  --config FILE     settings file (default:
+                    $XDG_CONFIG_HOME/blood-battery-guard/config.toml, or under
+                    ~/.config)
+  --sysfs DIR       power supply directory (default: /sys/class/power_supply)
+
+Replay lines are seconds,ac,percent,watts,energy_wh with ac 1 or 0; leave a
+field empty or write - for a missing reading.
+
+Examples:
+  blood-battery-guard --status
+  blood-battery-guard --dry-run --count 10
+  blood-battery-guard --config my.toml --replay samples.csv
+
+Exit status: 0 success, 1 runtime failure, 2 bad usage, settings or replay input.
+"#
+
+/// Ends the program with `code` after printing `message`.
+priv struct Failure { code: u8, message: str }
+
+priv enum Mode { Watch, Status, Selftest, Replay { file: str }, ShowConfig, Test, Help, Version }
+
+priv struct Options {
+    mode: Mode = .Watch
+    dry_run: bool = false
+    count: Option<u64> = .None
+    config: Option<str> = .None
+    sysfs: str = "/sys/class/power_supply"
+}
+
+priv struct LoadedConfig { settings: Settings, path: str, found: bool }
+
+pub fn main() -> u8 {
+    provide { std.sys.Clock.Live, std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess, std.sys.SystemStdio } {
+        try {
+            run(parse_args(std.os.args())?)?
+            0
+        } catch {
+            Failure { code, message } => {
+                std.sys.Stdio.eprintln("blood-battery-guard: $message")
+                code
+            }
+            // Standard output is gone, so there is nobody left to tell.
+            std.sys.IoError { .. } => 1
+        }
+    }
+}
+
+priv fn parse_args(args: Vec<str>) -> Options fails { Failure } {
+    let o = Options {}
+    let mode_flag = ""
+    let i: u64 = 0
+    while i < args.len() {
+        let arg = args[i].clone()
+        let mode: Option<Mode> = match arg {
+            "--status" => .Some(.Status)
+            "--selftest" => .Some(.Selftest)
+            "--replay" => .Some(.Replay { file: value_of(args, i)? })
+            "--show-config" => .Some(.ShowConfig)
+            "--test" => .Some(.Test)
+            "-h" | "--help" => .Some(.Help)
+            "--version" => .Some(.Version)
+            "--dry-run" => { o.dry_run = true; .None }
+            "--count" => {
+                let n = std.num.parse_u64(value_of(args, i)?) ?? 0
+                if n == 0 { fail usage("--count needs a whole number from 1 up") }
+                o.count = .Some(n)
+                .None
+            }
+            "--config" => { o.config = .Some(value_of(args, i)?); .None }
+            "--sysfs" => { o.sysfs = value_of(args, i)?; .None }
+            _ => { fail usage("unknown argument `$arg`") }
+        }
+        if move mode is .Some(m) {
+            if !mode_flag.is_empty() { fail usage("$mode_flag and $arg cannot be combined") }
+            o.mode = move m
+            mode_flag = arg.clone()
+        }
+        let takes_value = arg == "--replay" || arg == "--count" || arg == "--config" || arg == "--sysfs"
+        i = i + (if takes_value { 2 } else { 1 })
+    }
+    o
+}
+
+priv fn value_of(args: Vec<str>, i: u64) -> str fails { Failure } {
+    if i + 1 < args.len() && !args[i + 1].is_empty() { return args[i + 1].clone() }
+    fail usage("${args[i]} needs a value")
+}
+
+priv fn usage(message: str) -> Failure {
+    Failure { code: 2, message: "$message (see --help)" }
+}
+
+priv fn run(o: Options)
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    fails { Failure, std.sys.IoError } {
+    match o.mode {
+        .Help => std.sys.Stdio.write_out(HELP)?
+        .Version => std.sys.Stdio.write_out("blood-battery-guard $VERSION\n")?
+        .Selftest => {
+            let report = selftest()
+            std.sys.Stdio.write_out(report.text)?
+            if report.failed > 0 { fail Failure { code: 1, message: "selftest failed" } }
+        }
+        .Replay { file } => replay(file, load_config(o.config)?.settings)?
+        .ShowConfig => {
+            let c = load_config(o.config)?
+            let note = if c.found { "" } else { " (absent, using defaults)" }
+            std.sys.Stdio.write_out("${show_config(c.settings)}config file: ${c.path}$note\n")?
+        }
+        .Test => {
+            let event = Event {
+                urgency: .Normal
+                summary: "blood-battery-guard is working"
+                body: "This is what a warning looks like. Nothing is wrong right now."
+                expire_ms: 6000
+            }
+            if !announce(event, o.dry_run)? {
+                fail Failure { code: 1, message: "the test notification was not delivered" }
+            }
+        }
+        .Status => {
+            let settings = load_config(o.config)?.settings
+            let supplies = supplies_or_fail(o.sysfs, settings)?
+            std.sys.Stdio.write_out("${status_line(supplies.read(), settings.high_load_w)}\n")?
+        }
+        .Watch => watch(o, load_config(o.config)?.settings)?
+    }
+}
+
+priv fn supplies_or_fail(root: str, s: Settings) -> Supplies needs { std.sys.Fs } fails { Failure } {
+    if find_supplies(root, s) is .Some(found) { return move found }
+    let wanted = if s.battery.is_empty() { "battery" } else { "battery `${s.battery}`" }
+    fail Failure { code: 1, message: "no $wanted found in $root" }
+}
+
+priv fn watch(o: Options, settings: Settings)
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    fails { Failure, std.sys.IoError } {
+    let supplies = supplies_or_fail(o.sysfs, settings)?
+    let pause = std.time.nanos((settings.poll_seconds * 1.0e9).to_u64())
+    let guard = Guard.new(settings.clone())
+    std.sys.Stdio.write_out("started: ${status_line(supplies.read(), settings.high_load_w)}\n")?
+    let taken: u64 = 0
+    while true {
+        let now = std.sys.Clock.now().to_f64() / 1.0e9
+        for event in guard.tick(now, supplies.read()) {
+            // A notification that cannot be delivered must not stop the guard.
+            let _ = announce(event, o.dry_run)?
+        }
+        taken = taken + 1
+        if o.count is .Some(n) && taken >= n { return }
+        std.sys.Clock.sleep(pause)
+    }
+}
+
+priv fn replay(file: str, settings: Settings) needs { std.sys.Fs, std.sys.Stdio } fails { Failure, std.sys.IoError } {
+    let text = try {
+        if file == "-" {
+            std.sys.Stdio.read_all_bytes(std.u64.MAX)?.to_str()?
+        } else {
+            std.sys.Fs.read_text(file)?
+        }
+    } catch {
+        std.sys.IoError { kind, .. } => { fail Failure { code: 2, message: "cannot read $file: $kind" } }
+        std.Malformed { .. } => { fail Failure { code: 2, message: "$file is not UTF-8 text" } }
+    }
+    let samples = try { parse_samples(text)? } catch {
+        ReplayError { message } => { fail Failure { code: 2, message: "$file: $message" } }
+    }
+    let events = run_samples(settings.clone(), samples)
+    std.sys.Stdio.write_out("${show_events(events)}events: ${events.len()}\n")?
+}
+
+/// Loads the settings. A bad file named with `--config` is an error; a bad file in the
+/// default place only warns, so a typo cannot silence the guard.
+priv fn load_config(named: Option<str>) -> LoadedConfig needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { Failure } {
+    let path = if named is .Some(p) { p.clone() } else { default_config_path() }
+    let text = try { std.sys.Fs.read_text(path)? } catch {
+        std.sys.IoError { kind: .NotFound, .. } if named.is_none() => {
+            return LoadedConfig { settings: Settings {}, path: move path, found: false }
+        }
+        std.sys.IoError { kind, .. } => { return unusable(named, path, "cannot read it: $kind")? }
+        std.Malformed { .. } => { return unusable(named, path, "not UTF-8 text")? }
+    }
+    let parsed = try { parse_config(text)? } catch {
+        ConfigError { message } => { return unusable(named, path, message)? }
+    }
+    for warning in parsed.warnings { std.sys.Stdio.eprintln("blood-battery-guard: $path: $warning") }
+    LoadedConfig { settings: move parsed.settings, path: move path, found: true }
+}
+
+priv fn unusable(named: Option<str>, path: str, why: str) -> LoadedConfig needs { std.sys.Stdio } fails { Failure } {
+    if named.is_some() { fail Failure { code: 2, message: "$path: $why" } }
+    std.sys.Stdio.eprintln("blood-battery-guard: $path: $why; using the default settings")
+    LoadedConfig { settings: Settings {}, path: path.clone(), found: true }
+}
+
+priv fn default_config_path() -> str needs { std.sys.Env } {
+    let xdg = std.sys.Env.var("XDG_CONFIG_HOME") ?? ""
+    let base = if xdg.is_empty() {
+        std.path.join(std.sys.Env.var("HOME") ?? "", ".config")
+    } else {
+        move xdg
+    }
+    std.path.join(base, "blood-battery-guard/config.toml")
+}
+
+/// Shows one event, on the desktop or, in a dry run, on standard output.
+/// Returns whether it was delivered.
+priv fn announce(e: Event, dry_run: bool) -> bool needs { std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    if dry_run {
+        std.sys.Stdio.write_out("[dry-run] ${e.line()}\n")?
+        return true
+    }
+    if send(e) is .Some(why) {
+        std.sys.Stdio.eprintln("blood-battery-guard: notification failed: $why")
+        return false
+    }
+    std.sys.Stdio.write_out("notified: ${e.line()}\n")?
+    true
+}
+
+/// Asks the desktop to show `e`; returns what went wrong, if anything.
+priv fn send(e: Event) -> Option<str> needs { std.sys.Process } {
+    let (icon, level) = match e.urgency {
+        .Normal => ("battery-good", "1")
+        .Critical => ("battery-caution", "2")
+    }
+    let cmd = std.sys.command("gdbus")
+    cmd.timeout_ns = 5000000000
+    cmd.args = [
+        "call", "--session"
+        "--dest", "org.freedesktop.Notifications"
+        "--object-path", "/org/freedesktop/Notifications"
+        "--method", "org.freedesktop.Notifications.Notify"
+        "blood-battery-guard", "0", icon, e.summary.clone(), e.body.clone(), "[]"
+        "{'urgency': <byte $level>}", "${e.expire_ms}"
+    ]
+    try { let _ = std.sys.Process.run(cmd)?; .None } catch {
+        std.sys.IoError { kind, .. } => .Some("cannot run gdbus: $kind")
+        std.sys.Nonzero { output } => .Some(output.stderr.trim())
+    }
+}

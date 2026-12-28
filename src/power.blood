@@ -1,0 +1,98 @@
+namespace battery_guard
+
+// Readings from the kernel's power_supply class.
+
+/// The devices to watch, found once at startup.
+pub struct Supplies {
+    pub root: str
+    pub battery: str
+    pub adapters: Vec<str>
+}
+
+/// Picks the battery and the AC adapters under `root`; `.None` when there is no battery.
+pub fn find_supplies(root: str, s: Settings) -> Option<Supplies> needs { std.sys.Fs } {
+    let battery = s.battery.clone()
+    let mains: Vec<str> = []
+    let usb: Vec<str> = []
+    let entries = std.sys.Fs.list(root) ?? []
+    for entry in entries {
+        let name = entry.name
+        match read_value(root, name, "type") ?? "" {
+            "Battery" => {
+                // Mice and headsets report a battery too, with scope "Device".
+                let own = (read_value(root, name, "scope") ?? "") != "Device"
+                if battery.is_empty() && own { battery = name.clone() }
+            }
+            "Mains" => mains.push(name.clone())
+            "USB" => usb.push(name.clone())
+            _ => {}
+        }
+    }
+    if battery.is_empty() || !(std.sys.Fs.exists(std.path.join(root, battery)) ?? false) {
+        return .None
+    }
+    let adapters: Vec<str> = if !s.ac_adapter.is_empty() {
+        [s.ac_adapter.clone()]
+    } else if !mains.is_empty() {
+        move mains
+    } else {
+        move usb
+    }
+    .Some(Supplies { root: root.clone(), battery: move battery, adapters: move adapters })
+}
+
+pub fn Supplies.read(s: Supplies) -> Reading needs { std.sys.Fs } {
+    let volts = s.micro("voltage_now")
+    Reading {
+        power: s.power()
+        percent: s.percent()
+        watts: either(s.micro("power_now"), product(s.micro("current_now"), volts))
+        energy_wh: either(s.micro("energy_now"), product(s.micro("charge_now"), volts))
+    }
+}
+
+priv fn Supplies.power(s: Supplies) -> Power needs { std.sys.Fs } {
+    let offline = false
+    for name in s.adapters {
+        match read_value(s.root, name, "online") ?? "" {
+            "" => {}
+            "0" => { offline = true }
+            _ => return .Ac
+        }
+    }
+    if offline { return .Battery }
+    // No adapter answered, so ask the battery. A failed read must not look like unplugging.
+    match read_value(s.root, s.battery, "status") ?? "" {
+        "Discharging" => .Battery
+        "Charging" | "Full" | "Not charging" => .Ac
+        _ => .Unknown
+    }
+}
+
+priv fn Supplies.percent(s: Supplies) -> Option<u64> needs { std.sys.Fs } {
+    let n = std.num.parse_u64(read_value(s.root, s.battery, "capacity") ?? "") ?? { return .None }
+    .Some(n)
+}
+
+/// A battery value in whole units. sysfs counts in millionths, and some drivers
+/// report the current as negative while discharging.
+priv fn Supplies.micro(s: Supplies, file: str) -> Option<f64> needs { std.sys.Fs } {
+    let .Some(text) = read_value(s.root, s.battery, file) else { return .None }
+    let n = std.num.parse_i64(text) ?? { return .None }
+    let x = n.to_f64() / 1000000.0
+    .Some(if x < 0.0 { -x } else { x })
+}
+
+priv fn product(a: Option<f64>, b: Option<f64>) -> Option<f64> {
+    match (a, b) { (.Some(x), .Some(y)) => .Some(x * y), _ => .None }
+}
+
+priv fn either(a: Option<f64>, b: Option<f64>) -> Option<f64> { if a.is_some() { a } else { b } }
+
+/// The trimmed contents of `root/device/file`; `.None` when unreadable or empty.
+priv fn read_value(root: str, device: str, file: str) -> Option<str> needs { std.sys.Fs } {
+    let path = std.path.join(std.path.join(root, device), file)
+    let text = std.sys.Fs.read_text(path) ?? ""
+    let trimmed = text.trim()
+    if trimmed.is_empty() { .None } else { .Some(move trimmed) }
+}

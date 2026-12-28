@@ -1,0 +1,192 @@
+namespace battery_guard
+
+// The decision logic: readings in, notifications out. No clock, files or processes.
+
+/// Samples needed before the average is trusted.
+pub const MIN_SAMPLES: u64 = 5
+/// The average must fall below this share of the threshold to re-arm the warning.
+pub const REARM_RATIO: f64 = 0.75
+/// At this multiple of the threshold the load counts as very heavy.
+pub const VERY_HEAVY_RATIO: f64 = 1.8
+
+pub struct Settings {
+    pub high_load_w: f64 = 35.0
+    pub window_seconds: f64 = 21.0
+    pub remind_seconds: f64 = 300.0
+    pub low_battery_levels: Vec<u64> = [20, 10, 5]
+    pub poll_seconds: f64 = 3.0
+    pub battery: str = ""
+    pub ac_adapter: str = ""
+}
+
+@derive(Copy, Eq, Show) pub enum Power { Ac, Battery, Unknown }
+
+/// One look at the battery. `.None` means the value could not be read.
+@derive(Copy)
+pub struct Reading {
+    pub power: Power
+    pub percent: Option<u64>
+    pub watts: Option<f64>
+    pub energy_wh: Option<f64>
+}
+
+@derive(Copy, Eq, Show) pub enum Urgency { Normal, Critical }
+
+pub struct Event {
+    pub urgency: Urgency
+    pub summary: str
+    pub body: str
+    /// How long the notification stays up; 0 keeps it until dismissed.
+    pub expire_ms: u64 = 0
+}
+
+/// `[critical] Summary :: first line / second line`
+pub fn Event.line(e: Event) -> str {
+    let urgency = match e.urgency { .Normal => "normal", .Critical => "critical" }
+    "[$urgency] ${e.summary} :: ${e.body.replace("\n", " / ")}"
+}
+
+@derive(Copy) struct Draw { at: f64, watts: f64 }
+
+pub struct Guard {
+    priv settings: Settings
+    priv window: Vec<Draw>
+    /// When the active load warning was last shown; `.None` when armed.
+    priv warned_at: Option<f64>
+    priv announced: Vec<u64>
+}
+
+pub fn Guard.new(move settings: Settings) -> Guard {
+    Guard { settings: move settings, window: [], warned_at: .None, announced: [] }
+}
+
+/// Feeds the reading taken at `now` (seconds, never decreasing) and returns what to announce.
+pub fn Guard.tick(mut g: Guard, now: f64, r: Reading) -> Vec<Event> {
+    let events: Vec<Event> = []
+    match r.power {
+        // Without a known power source, neither alarm nor forget anything.
+        .Unknown => {}
+        .Ac => {
+            if g.warned_at.is_some() { events.push(charger_event(r.watts)) }
+            g.warned_at = .None
+            g.window.clear()
+            g.announced.clear()
+        }
+        .Battery => {
+            if g.average(now, r.watts) is .Some(avg) {
+                if avg >= g.settings.high_load_w {
+                    let due = match g.warned_at {
+                        .Some(at) => now - at >= g.settings.remind_seconds
+                        .None => true
+                    }
+                    if due {
+                        events.push(load_event(g.settings.high_load_w, avg, r))
+                        g.warned_at = .Some(now)
+                    }
+                } else if avg < g.settings.high_load_w * REARM_RATIO {
+                    g.warned_at = .None
+                }
+            }
+            if r.percent is .Some(pct) {
+                for level in g.settings.low_battery_levels {
+                    if pct <= level && !g.announced.contains(level) {
+                        g.announced.push(level)
+                        events.push(Event {
+                            urgency: .Critical
+                            summary: "Battery $pct%"
+                            body: "Plug in the charger now."
+                        })
+                    }
+                }
+            }
+        }
+    }
+    events
+}
+
+/// Adds a sample, drops the ones that left the window, and averages the rest.
+priv fn Guard.average(mut g: Guard, now: f64, watts: Option<f64>) -> Option<f64> {
+    if watts is .Some(w) { g.window.push(Draw { at: now, watts: w }) }
+    let span = g.settings.window_seconds
+    g.window.retain { d => now - d.at <= span }
+    if g.window.len() < MIN_SAMPLES { return .None }
+    let total = 0.0
+    for d in g.window { total = total + d.watts }
+    .Some(total / g.window.len().to_f64())
+}
+
+/// Anything lower prints as `0.0 W`. A full or charge-limited battery reads 0 on AC.
+priv const SHOWN_WATTS: f64 = 0.05
+
+priv fn charger_event(watts: Option<f64>) -> Event {
+    let body = match watts {
+        .Some(w) if w >= SHOWN_WATTS => "Battery is charging at ${fixed(w, 1)} W."
+        .Some(_) => "On AC power. The battery is not charging."
+        .None => "On AC power."
+    }
+    Event { urgency: .Normal, summary: "Charger connected", body, expire_ms: 5000 }
+}
+
+priv fn load_event(threshold: f64, avg: f64, r: Reading) -> Event {
+    let very_heavy = avg >= threshold * VERY_HEAVY_RATIO
+    let minutes = minutes_left(r.energy_wh, .Some(avg))
+    let critical = very_heavy
+        || (r.percent is .Some(pct) && pct <= 10)
+        || (minutes is .Some(m) && m < 20.0)
+
+    let body = "Drawing ${fixed(avg, 0)} W"
+    if minutes is .Some(m) && m <= DAY_MINUTES {
+        body.push(" - about ${show_minutes(minutes)} left at this rate")
+    }
+    if r.percent is .Some(pct) { body.push(" ($pct%)") }
+    body.push(".\nPlug in if you want to keep this running.")
+
+    Event {
+        urgency: if critical { .Critical } else { .Normal }
+        summary: if very_heavy { "Very heavy load on battery" } else { "Heavy load on battery" }
+        body
+        expire_ms: if critical { 0 } else { 9000 }
+    }
+}
+
+priv const DAY_MINUTES: f64 = 1440.0
+
+priv fn minutes_left(energy_wh: Option<f64>, watts: Option<f64>) -> Option<f64> {
+    match (energy_wh, watts) {
+        (.Some(e), .Some(w)) if e > 0.0 && w > 0.0 => .Some(e / w * 60.0)
+        _ => .None
+    }
+}
+
+/// `34 min`, `2 h 05 min`, or `unknown` when missing or beyond a day.
+priv fn show_minutes(minutes: Option<f64>) -> str {
+    let .Some(m) = minutes else { return "unknown" }
+    if m > DAY_MINUTES { return "unknown" }
+    let whole = (m + 0.5).to_u64()
+    if whole < 60 { return "$whole min" }
+    let rest = whole % 60
+    let pad = if rest < 10 { "0" } else { "" }
+    "${whole / 60} h $pad$rest min"
+}
+
+/// Rounds half to even, as printf does.
+priv fn fixed(x: f64, decimals: u64) -> str { std.text.fmt_f64_fixed_ties_even(x, decimals) }
+
+/// The one-line summary behind `--status`.
+pub fn status_line(r: Reading, high_load_w: f64) -> str {
+    let pct = match r.percent { .Some(p) => "$p%", .None => "?%" }
+    let watts = match r.watts { .Some(w) => "${fixed(w, 1)} W", .None => "? W" }
+    let threshold = "threshold=${fixed(high_load_w, 0)} W"
+    match r.power {
+        .Ac => {
+            let charge = match r.watts {
+                .Some(w) if w >= SHOWN_WATTS => "charging at $watts"
+                .Some(_) => "not charging"
+                .None => "charge rate unknown"
+            }
+            "AC  $pct  $charge  $threshold"
+        }
+        .Battery => "battery  $pct  $watts  runtime~${show_minutes(minutes_left(r.energy_wh, r.watts))}  $threshold"
+        .Unknown => "unknown  $pct  $watts  $threshold"
+    }
+}

@@ -1,0 +1,159 @@
+namespace battery_guard
+
+// Recorded and built-in samples, run through the guard without waiting.
+
+@derive(Copy) pub struct Sample { pub at: f64, pub reading: Reading }
+
+@derive(Show) pub struct ReplayError { pub message: str }
+
+/// Parses `seconds,ac,percent,watts,energy_wh` lines; an empty field or `-` is a missing reading.
+pub fn parse_samples(text: str) -> Vec<Sample> fails { ReplayError } {
+    let samples: Vec<Sample> = []
+    let line: u64 = 0
+    let last = 0.0
+    for raw in text.lines() {
+        line = line + 1
+        let entry = raw.trim()
+        if entry.is_empty() || entry.starts_with("#") || entry.starts_with("seconds") { continue }
+        let f = [field.trim() for field in entry.split(",")]
+        if f.len() != 5 {
+            fail ReplayError { message: "line $line: expected seconds,ac,percent,watts,energy_wh" }
+        }
+        let .Some(at) = amount(f[0], "seconds", line)? else {
+            fail ReplayError { message: "line $line: seconds is required" }
+        }
+        if !samples.is_empty() && at < last {
+            fail ReplayError { message: "line $line: seconds went backwards" }
+        }
+        last = at
+        let power: Power = match f[1] {
+            "1" => .Ac
+            "0" => .Battery
+            "" | "-" => .Unknown
+            _ => { fail ReplayError { message: "line $line: ac must be 1, 0 or -" } }
+        }
+        samples.push(Sample {
+            at
+            reading: Reading {
+                power
+                percent: percent(f[2], line)?
+                watts: amount(f[3], "watts", line)?
+                energy_wh: amount(f[4], "energy_wh", line)?
+            }
+        })
+    }
+    samples
+}
+
+priv fn amount(field: str, name: str, line: u64) -> Option<f64> fails { ReplayError } {
+    if field.is_empty() || field == "-" { return .None }
+    let x = std.num.parse_f64(field) ?? -1.0
+    if x >= 0.0 && x <= 1.0e12 { return .Some(x) }
+    fail ReplayError { message: "line $line: $name must be a number from 0 up, not `$field`" }
+}
+
+priv fn percent(field: str, line: u64) -> Option<u64> fails { ReplayError } {
+    if field.is_empty() || field == "-" { return .None }
+    let n = std.num.parse_u64(field) ?? 101
+    if n <= 100 { return .Some(n) }
+    fail ReplayError { message: "line $line: percent must be a whole number from 0 to 100, not `$field`" }
+}
+
+pub struct TimedEvent { pub at: f64, pub event: Event }
+
+pub fn run_samples(move settings: Settings, samples: Vec<Sample>) -> Vec<TimedEvent> {
+    let guard = Guard.new(move settings)
+    let out: Vec<TimedEvent> = []
+    for s in samples {
+        for event in move guard.tick(s.at, s.reading) {
+            out.push(TimedEvent { at: s.at, event: move event })
+        }
+    }
+    out
+}
+
+/// One `t=69.0 [critical] ...` line per event.
+pub fn show_events(events: Vec<TimedEvent>) -> str {
+    let out = ""
+    for e in events { out.push("t=${std.text.fmt_f64_fixed(e.at, 1)} ${e.event.line()}\n") }
+    out
+}
+
+/// Builds a scenario at the default 3 s polling rate, draining the battery as it goes.
+priv struct Script { samples: Vec<Sample> = [], at: f64 = 0.0, energy_wh: f64 = 28.0 }
+
+priv fn Script.add(mut s: Script, seconds: u64, power: Power, pct: u64, watts: f64) {
+    for _ in 0..seconds / 3 {
+        s.at = s.at + 3.0
+        s.samples.push(Sample {
+            at: s.at
+            reading: Reading { power, percent: .Some(pct), watts: .Some(watts), energy_wh: .Some(s.energy_wh) }
+        })
+        s.energy_wh = std.num.max(s.energy_wh - watts * 3.0 / 3600.0, 0.1)
+    }
+}
+
+pub struct SelftestReport { pub text: str, pub failed: u64 }
+
+/// Replays built-in scenarios with the default settings and checks what was announced.
+pub fn selftest() -> SelftestReport {
+    let r = SelftestReport { text: "", failed: 0 }
+    let passed: u64 = 0
+
+    let s = Script {}
+    s.add(60, .Battery, 55, 12.0)
+    s.add(120, .Battery, 52, 78.0)
+    s.add(30, .Ac, 52, 19.0)
+    passed = passed + r.check("sustained load, then plugged in", s, ["Heavy load on battery", "Charger connected"])
+
+    s = Script {}
+    s.add(60, .Battery, 55, 12.0)
+    s.add(6, .Battery, 55, 78.0)
+    s.add(60, .Battery, 55, 12.0)
+    s.add(30, .Ac, 55, 19.0)
+    passed = passed + r.check("short spike", s, [])
+
+    s = Script {}
+    s.add(330, .Battery, 80, 40.0)
+    passed = passed + r.check("reminder after 300 s", s, ["Heavy load on battery", "Heavy load on battery"])
+
+    s = Script {}
+    s.add(30, .Battery, 80, 40.0)
+    s.add(60, .Battery, 80, 30.0)
+    s.add(30, .Battery, 80, 40.0)
+    passed = passed + r.check("dip that stays above 75% of the threshold", s, ["Heavy load on battery"])
+
+    s = Script {}
+    s.add(30, .Battery, 80, 40.0)
+    s.add(60, .Battery, 80, 12.0)
+    s.add(30, .Battery, 80, 40.0)
+    passed = passed + r.check("load that ends and returns", s, ["Heavy load on battery", "Heavy load on battery"])
+
+    s = Script {}
+    s.add(9, .Battery, 20, 12.0)
+    s.add(9, .Battery, 10, 12.0)
+    s.add(9, .Ac, 10, 19.0)
+    s.add(9, .Battery, 19, 12.0)
+    passed = passed + r.check("low battery, replugged", s, ["Battery 20%", "Battery 10%", "Battery 19%"])
+
+    s = Script {}
+    s.add(30, .Unknown, 3, 90.0)
+    passed = passed + r.check("unreadable power source", s, [])
+
+    r.text.push("selftest: $passed passed, ${r.failed} failed\n")
+    r
+}
+
+/// Appends the outcome of one scenario; returns 1 when it passed.
+priv fn SelftestReport.check(mut r: SelftestReport, name: str, s: Script, want: Vec<str>) -> u64 {
+    let events = run_samples(Settings {}, s.samples)
+    let got = [e.event.summary.clone() for e in events]
+    r.text.push(show_events(events))
+    if got == want {
+        r.text.push("ok   $name\n")
+        return 1
+    }
+    r.failed = r.failed + 1
+    r.text.push("FAIL $name: expected [${std.text.join(want, ", ")}]\n")
+    0
+}
