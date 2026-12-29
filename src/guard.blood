@@ -110,6 +110,15 @@ pub fn Guard.wants_charge(g: Guard, power: Power) -> bool {
     match power { .Battery => true, .Ac => g.warned_at.is_some(), .Unknown => false }
 }
 
+/// Whether a sample of `watts` could bring up a load warning, the only thing that needs the
+/// stored energy. The average cannot reach the threshold unless some sample came near it.
+pub fn Guard.wants_energy(g: Guard, watts: Option<f64>) -> bool {
+    let near = g.settings.high_load_w * REARM_RATIO
+    if watts is .Some(w) && w >= near { return true }
+    for d in g.window { if d.watts >= near { return true } }
+    false
+}
+
 /// Adds a sample, drops the ones that left the window, and averages the rest.
 priv fn Guard.average(mut g: Guard, now: f64, watts: Option<f64>) -> Option<f64> {
     if watts is .Some(w) { g.window.push(Draw { at: now, watts: w }) }

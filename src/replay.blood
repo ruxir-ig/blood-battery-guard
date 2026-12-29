@@ -6,29 +6,41 @@ namespace battery_guard
 
 @derive(Show) pub struct ReplayError { pub message: str }
 
-pub struct ReplayReport { pub text: str, pub events: u64 }
+/// Runs `seconds,ac,percent,watts,energy_wh` lines through the guard as they arrive.
+pub struct Replay {
+    priv guard: Guard
+    priv line: u64 = 0
+    priv last: f64 = 0.0
+    /// The events so far, one per line.
+    pub text: str = ""
+    pub events: u64 = 0
+    /// The first malformed line. Later input is ignored.
+    pub error: Option<str> = .None
+}
 
-/// Runs `seconds,ac,percent,watts,energy_wh` lines through the guard as they are parsed.
-pub fn replay_text(move settings: Settings, text: str) -> ReplayReport fails { ReplayError } {
-    let guard = Guard.new(move settings)
-    let report = ReplayReport { text: "", events: 0 }
-    let line: u64 = 0
-    let last = 0.0
+pub fn Replay.new(move settings: Settings) -> Replay { Replay { guard: Guard.new(move settings) } }
+
+/// Takes whole lines; only the last one of the input may lack its newline.
+pub fn Replay.feed(mut r: Replay, text: str) {
+    if r.error.is_some() { return }
+    try { r.lines(text)? } catch { ReplayError { message } => { r.error = .Some(message) } }
+}
+
+priv fn Replay.lines(mut r: Replay, text: str) fails { ReplayError } {
     let start: u64 = 0
     while start < text.len() {
         let end = std.bytes.find_byte(text, start, text.len(), 10)
         let entry = trimmed(text[start..end])
         start = end + 1
-        line = line + 1
+        r.line = r.line + 1
         if skipped(entry) { continue }
-        let s = parse_sample(entry, line, last)?
-        last = s.at
-        for event in guard.tick(s.at, s.reading) {
-            report.events = report.events + 1
-            push_event(mut report.text, s.at, event)
+        let s = parse_sample(entry, r.line, r.last)?
+        r.last = s.at
+        for event in r.guard.tick(s.at, s.reading) {
+            r.events = r.events + 1
+            push_event(mut r.text, s.at, event)
         }
     }
-    report
 }
 
 /// Blank lines, comments and the header.
@@ -40,23 +52,23 @@ priv fn skipped(entry: str) -> bool {
 
 /// An empty field or `-` is a missing reading. `last` is the previous line's time.
 priv fn parse_sample(entry: str, line: u64, last: f64) -> Sample fails { ReplayError } {
-    // Where each of the five fields ends.
-    let ends: [u64; 5] = [entry.len(); 5]
-    let commas: u64 = 0
-    let bytes: [u8] = entry
-    for i in 0..bytes.len() {
-        if bytes[i] != 44 { continue }
-        if commas < 4 { ends[commas] = i }
-        commas = commas + 1
+    // Where each of the five fields starts, and the end of the line.
+    let starts: [u64; 6] = [entry.len() + 1; 6]
+    let fields: u64 = 0
+    let at_byte: u64 = 0
+    while at_byte <= entry.len() {
+        if fields < 5 { starts[fields] = at_byte }
+        fields = fields + 1
+        at_byte = std.bytes.find_byte(entry, at_byte, entry.len(), 44) + 1
     }
-    if commas != 4 {
+    if fields != 5 {
         fail ReplayError { message: "line $line: expected seconds,ac,percent,watts,energy_wh" }
     }
-    let .Some(at) = amount(field(entry, ends, 0), "seconds", line)? else {
+    let .Some(at) = amount(field(entry, starts, 0), "seconds", line)? else {
         fail ReplayError { message: "line $line: seconds is required" }
     }
     if at < last { fail ReplayError { message: "line $line: seconds went backwards" } }
-    let power: Power = match field(entry, ends, 1) {
+    let power: Power = match field(entry, starts, 1) {
         "1" => .Ac
         "0" => .Battery
         "" | "-" => .Unknown
@@ -66,16 +78,15 @@ priv fn parse_sample(entry: str, line: u64, last: f64) -> Sample fails { ReplayE
         at
         reading: Reading {
             power
-            percent: percent(field(entry, ends, 2), line)?
-            watts: amount(field(entry, ends, 3), "watts", line)?
-            energy_wh: amount(field(entry, ends, 4), "energy_wh", line)?
+            percent: percent(field(entry, starts, 2), line)?
+            watts: amount(field(entry, starts, 3), "watts", line)?
+            energy_wh: amount(field(entry, starts, 4), "energy_wh", line)?
         }
     }
 }
 
-priv fn field(entry: str, ends: [u64; 5], i: u64) -> view str from { entry } {
-    let start = if i == 0 { 0 } else { ends[i - 1] + 1 }
-    trimmed(entry[start..ends[i]])
+priv fn field(entry: str, starts: [u64; 6], i: u64) -> view str from { entry } {
+    trimmed(entry[starts[i]..starts[i + 1] - 1])
 }
 
 /// `trim_view`, with a shortcut for text that has nothing to trim.

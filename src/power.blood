@@ -29,7 +29,9 @@ pub fn find_supplies(root: str, s: Settings) -> Option<Supplies> needs { std.sys
             _ => {}
         }
     }
-    if battery.is_empty() || !(std.sys.Fs.exists(std.path.join(root, battery)) ?? false) {
+    // A name from the settings may not exist; one found above does.
+    if battery.is_empty() { return .None }
+    if !s.battery.is_empty() && !(std.sys.Fs.exists(std.path.join(root, battery)) ?? false) {
         return .None
     }
     let adapters: Vec<str> = if !s.ac_adapter.is_empty() {
@@ -42,17 +44,25 @@ pub fn find_supplies(root: str, s: Settings) -> Option<Supplies> needs { std.sys
     .Some(Supplies { root: root.clone(), battery: move battery, adapters: move adapters })
 }
 
-/// Everything there is to know now.
-pub fn Supplies.read(s: Supplies) -> Reading needs { std.sys.Fs } { s.read_charge(s.power()) }
+/// A complete reading. On AC the stored energy says nothing about time left, so it is not read.
+pub fn Supplies.read(s: Supplies) -> Reading needs { std.sys.Fs } {
+    let r = s.read_charge(s.power())
+    if r.power == .Battery { r.energy_wh = s.energy_wh() }
+    r
+}
 
-/// The battery values to go with `power`.
+/// The battery values to go with `power`, except the stored energy.
 pub fn Supplies.read_charge(s: Supplies, power: Power) -> Reading needs { std.sys.Fs } {
     Reading {
         power
         percent: s.percent()
         watts: s.scaled("power_now", "current_now")
-        energy_wh: s.scaled("energy_now", "charge_now")
+        energy_wh: .None
     }
+}
+
+pub fn Supplies.energy_wh(s: Supplies) -> Option<f64> needs { std.sys.Fs } {
+    s.scaled("energy_now", "charge_now")
 }
 
 /// The value of `direct`, or else `per_volt` times the voltage.

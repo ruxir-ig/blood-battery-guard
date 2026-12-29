@@ -181,26 +181,51 @@ priv fn watch(o: Options, settings: Settings)
         } else {
             Reading { power, percent: .None, watts: .None, energy_wh: .None }
         }
+        if power == .Battery && guard.wants_energy(reading.watts) {
+            reading.energy_wh = supplies.energy_wh()
+        }
     }
 }
 
+/// Input is read this much at a time.
+priv const CHUNK: u64 = 65536
+
 priv fn replay(file: str, settings: Settings) needs { std.sys.Fs, std.sys.Stdio } fails { Failure, std.sys.IoError } {
-    let text = try {
-        if file == "-" {
-            std.sys.Stdio.read_all_bytes(std.u64.MAX)?.to_str()?
-        } else {
-            std.sys.Fs.read_text(file)?
-        }
-    } catch {
+    let run = Replay.new(settings.clone())
+    try { feed_input(file, mut run)? } catch {
         std.sys.IoError { kind, .. } => { fail Failure { code: 2, message: "cannot read $file: $kind" } }
         std.Malformed { .. } => { fail Failure { code: 2, message: "$file is not UTF-8 text" } }
     }
     // Nothing is printed until every line has parsed.
-    let report = try { replay_text(settings.clone(), text)? } catch {
-        ReplayError { message } => { fail Failure { code: 2, message: "$file: $message" } }
+    if run.error is .Some(why) { fail Failure { code: 2, message: "$file: $why" } }
+    run.text.push("events: ${run.events}\n")
+    std.sys.Stdio.write_out(run.text)?
+}
+
+/// Passes on the whole lines of each chunk, so memory does not grow with the input.
+priv fn feed_input(file: str, mut run: Replay) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let source: Option<std.os.Fd> = if file == "-" { .None } else { .Some(std.sys.Fs.open(file, .Read)?) }
+    defer close_source(move source)
+    let input = std.bytes.Bytes.with_capacity(2 * CHUNK)
+    while true {
+        let seen = input.len()
+        let got = if source is .Some(fd) {
+            std.sys.Fs.read_some_max(fd, mut input, CHUNK)?
+        } else {
+            std.sys.Stdio.read_in_max(mut input, CHUNK)?
+        }
+        if got == 0 { break }
+        if std.bytes.rfind_byte(input.view_of()[seen..input.len()], 10) is .Some(at) {
+            let whole = seen + at + 1
+            run.feed(input.to_str_range(0, whole)?)
+            input.consume(whole)
+        }
     }
-    report.text.push("events: ${report.events}\n")
-    std.sys.Stdio.write_out(report.text)?
+    run.feed(input.to_str()?)
+}
+
+priv fn close_source(move source: Option<std.os.Fd>) needs { std.sys.Fs } {
+    if move source is .Some(fd) { std.sys.Fs.close_quiet(move fd) }
 }
 
 /// Loads the settings. A bad file named with `--config` is an error; a bad file in the

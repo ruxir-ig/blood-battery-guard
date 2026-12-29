@@ -241,6 +241,23 @@ for row in '0,0,52,10,5' '2,2,52,10,5' '2,0,52,bad,5' '2,0,52,10' '2,0,52,10,5,6
     run 2 --replay "$tmp/input"
     check "bad replay $row" grep -Eq 'line[^0-9]*2([^0-9]|$)' "$err"
 done
+# Longer than one read, by file and by pipe.
+awk 'BEGIN { for (i = 0; i < 9000; i++) print i * 3 ",0,52,40,30 "; print "# \303\251" }' >"$tmp/long"
+replay_long() { exact "$(cat "$tmp/long.want")"; }
+printf 'remind_seconds = 1e9\n' >"$custom"
+printf 't=12.0 %s\nevents: 1\n' "$heavy" >"$tmp/long.want"
+run 0 --config "$custom" --replay "$tmp/long"
+check 'long replay file' replay_long
+mkfifo "$tmp/fifo"
+cat "$tmp/long" >"$tmp/fifo" &
+run 0 --config "$custom" --replay - <"$tmp/fifo"
+check 'long replay pipe' replay_long
+echo oops >>"$tmp/long"
+run 2 --replay "$tmp/long"
+check 'long replay names the bad line' grep -q 'line 9002:' "$err"
+printf '\377\n' >>"$tmp/long"
+run 2 --replay "$tmp/long"
+check 'bad text outranks a bad line' grep -q 'is not UTF-8 text' "$err"
 run 2 --replay "$tmp/absent"
 check 'missing replay file' true
 
@@ -278,6 +295,7 @@ run 0 --config "$custom" --count 5
 check 'live normal load notification' notify 1
 # Plug in, then unplug at 9%, while one loop runs. On AC the loop skips values it does not need.
 expected=0 rc=0
+put spare/energy_now 30000000
 timeout 5 "$bin" --sysfs "$sys" --config "$custom" --dry-run --count 24 >"$out" 2>"$err" &
 loop=$!
 sleep 0.9
@@ -287,9 +305,9 @@ sleep 0.6
 put spare/capacity 9
 put line/online 0
 wait "$loop" || rc=$?
-grep -v '^started: ' "$out" | sed 's/ :: Drawing.*//' >"$tmp/events"
+grep -v '^started: ' "$out" >"$tmp/events"
 mv "$tmp/events" "$out"
-check 'loop follows plug and unplug' exact '[dry-run] [normal] Heavy load on battery
+check 'loop follows plug and unplug' exact '[dry-run] [normal] Heavy load on battery :: Drawing 40 W - about 45 min left at this rate (52%). / Plug in if you want to keep this running.
 [dry-run] [normal] Charger connected :: Battery is charging at 19.0 W.
 [dry-run] [critical] Battery 9% :: Plug in the charger now.
 [dry-run] [critical] Battery 9% :: Plug in the charger now.'

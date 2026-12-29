@@ -38,6 +38,15 @@ test "battery values are wanted on AC only while a warning is active" {
     assert !g.wants_charge(.Ac)
 }
 
+test "energy is wanted whenever a load warning could follow" {
+    let g = Guard.new(Settings {})
+    assert !g.wants_energy(.None) && !g.wants_energy(.Some(12.0)) && g.wants_energy(.Some(35.0))
+    // The warning can come on a light sample, because of the heavy ones before it.
+    for i in 0..4 { let _ = g.tick(i.to_f64() * 3.0, on_battery(60.0)) }
+    assert g.wants_energy(.Some(5.0))
+    assert g.tick(12.0, on_battery(5.0)).len() == 1
+}
+
 test "minutes round before they are split into hours" {
     assert show_minutes(.Some(34.4)) == "34 min"
     assert show_minutes(.Some(59.7)) == "1 h 00 min"
