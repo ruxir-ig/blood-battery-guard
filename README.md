@@ -44,17 +44,25 @@ Only the keys above are supported, one per line. The polling interval must be at
 
 ## Memory and alert checks
 
-![The Blood monitor used 2.77 MiB of resident memory versus 13.29 MiB for the Python monitor on AC power.](docs/benchmark.png)
+![The current guard used 2.55 MiB of resident memory versus 13.35 MiB for the Python original.](docs/benchmark.png)
 
-I compared this build with the Python script it replaces on one i7-13620H laptop running CachyOS. Both read the live battery every three seconds on AC, with desktop delivery disabled. I started fresh processes four times, let them settle for a second, then sampled resident memory ten times over 30 seconds per pair.
+On AC power the guard checks the adapter every three seconds. If there is no active warning, it can skip reading charge, energy and drain until they matter again. The Linux timer now sleeps until the next poll in one call. This keeps the same polling interval while reducing voluntary context switches.
 
-| Median per window | Blood | Python 3.14 |
-|---|---:|---:|
-| Resident memory | 2.77 MiB | 13.29 MiB |
-| CPU time | 5.37 ms | 3.75 ms |
-| Voluntary context switches | 60.5 | 10 |
+| Measurement | Python | Previous Blood | Current Blood |
+|---|---:|---:|---:|
+| Idle RSS, MiB | 13.35 | 2.77 | 2.55 |
+| Idle PSS, MiB | 7.22 | 0.75 | 0.60 |
+| CPU per 30 s, ms | 3.911 | 5.231 | 2.137 |
+| Voluntary switches per 30 s | 10.0 | 62.5 | 11.5 |
+| One-shot status, ms | 28.26 | 1.05 | 0.99 |
 
-The memory saving was consistent. CPU time was higher, and this test cannot establish a battery-life improvement. In a separate replay of 500 synthetic traces with 100,000 readings, all 7,838 alerts agreed on time, title and urgency. The comparison excluded body text and desktop delivery.
+Resident memory fell **80.9% compared with Python** and 7.6% compared with [the previous Blood build](https://github.com/ruxir-ig/blood-battery-guard/tree/22d0acedc1eaca803c98d845177c206d7edbca41). Idle CPU time fell 59.1% from the previous build. CPU time can vary across runs. These measurements cannot establish a battery-life gain.
+
+I ran all three monitors together on a Core i7-13620H laptop running CachyOS. Each of six 30-second windows started with fresh processes and a one-second settling period. I sampled memory every three seconds and measured CPU time and voluntary switches over each window. All used the same settings with desktop delivery disabled. Status time covers a separate command with 36 rounds per tool. The Python version prints different wording.
+
+In 500 simulated traces with 100,000 readings, all 7,838 alerts agreed with the Python monitor on time, title and urgency. Both Blood builds produced byte-identical replay output. In a separate 50,000-reading test, replay time went from 13.20 to 7.83 ms over 24 alternating pairs.
+
+The Linux build uses libc’s `clock_nanosleep` and can fall back to `poll` when the first call is unavailable. A sandbox denying both calls may cause the standard clock to spin while waiting.
 
 ## Run it in a desktop session
 

@@ -1,81 +1,157 @@
 {
-  "tested_commit": "8fc04dfdc5942bd2d803f1204f1633ad6826740a",
-  "system": "CachyOS x86-64, Linux 7.4, i7-13620H, Blood 0.0.25, Clang 23",
+  "tested_commit": "747c886d4162ff033dcd4e9194a3dccbcab1a5f2",
+  "previous_commit": "22d0acedc1eaca803c98d845177c206d7edbca41",
+  "system": "CachyOS Linux 7.4 x86-64, Core i7-13620H, balanced on AC, Blood 0.0.25, Clang 23.1.7",
   "column_order": [
-    "Python battery-guard",
-    "blood-battery-guard"
+    "Original Python 3.14 guard",
+    "previous blood-battery-guard",
+    "current blood-battery-guard"
   ],
-  "units": "ms, cpu_ms, interval, startup and compile_ms are milliseconds. rss_kib, rss, Rss, Pss and Private_Dirty are KiB. updates and total count terminal bytes. p95 is nearest rank.",
+  "units": "Times in ms. RSS, PSS and Private_Dirty in KiB. Pattern bytes exclude the newline. Paired speedups use baseline / current per round. Intervals use 5,000 bootstrap samples of the paired median.",
   "results": {
     "idle": {
       "Rss": [
         {
-          "median": 13614.0,
-          "p95": 13652.0,
-          "minimum": 13592.0,
-          "maximum": 13652.0
+          "median": 13672.0,
+          "minimum": 13596.0,
+          "maximum": 13692.0,
+          "p95": 13692.0
         },
         {
           "median": 2832.0,
-          "p95": 2836.0,
           "minimum": 2828.0,
-          "maximum": 2836.0
+          "maximum": 2832.0,
+          "p95": 2832.0
+        },
+        {
+          "median": 2616.0,
+          "minimum": 2612.0,
+          "maximum": 2620.0,
+          "p95": 2620.0
         }
       ],
       "Pss": [
         {
-          "median": 7213.75,
-          "p95": 7447.0,
-          "minimum": 7202.0,
-          "maximum": 7447.0
+          "median": 7392.0,
+          "minimum": 7234.5,
+          "maximum": 7436.0,
+          "p95": 7436.0
         },
         {
-          "median": 771.5,
-          "p95": 775.0,
-          "minimum": 767.0,
-          "maximum": 775.0
+          "median": 768.0,
+          "minimum": 764.0,
+          "maximum": 768.0,
+          "p95": 768.0
+        },
+        {
+          "median": 615.0,
+          "minimum": 611.0,
+          "maximum": 619.0,
+          "p95": 619.0
         }
       ],
       "Private_Dirty": [
         {
-          "median": 6294.0,
-          "p95": 6296.0,
+          "median": 6292.0,
           "minimum": 6292.0,
-          "maximum": 6296.0
+          "maximum": 6296.0,
+          "p95": 6296.0
         },
         {
           "median": 752.0,
-          "p95": 756.0,
           "minimum": 748.0,
-          "maximum": 756.0
+          "maximum": 752.0,
+          "p95": 752.0
+        },
+        {
+          "median": 600.0,
+          "minimum": 596.0,
+          "maximum": 604.0,
+          "p95": 604.0
         }
       ],
       "cpu_ms": [
         {
-          "median": 3.7492335,
-          "p95": 5.319132,
-          "minimum": 2.827973,
-          "maximum": 5.319132
+          "median": 3.9107825,
+          "minimum": 1.87976,
+          "maximum": 4.669974,
+          "p95": 4.669974
         },
         {
-          "median": 5.366209,
-          "p95": 7.396738,
-          "minimum": 3.78454,
-          "maximum": 7.396738
+          "median": 5.231453500000001,
+          "minimum": 4.158485,
+          "maximum": 7.052167,
+          "p95": 7.052167
+        },
+        {
+          "median": 2.1373245,
+          "minimum": 1.207346,
+          "maximum": 2.354662,
+          "p95": 2.354662
         }
       ],
       "switches": [
         {
           "median": 10.0,
-          "p95": 10.0,
-          "minimum": 10.0,
-          "maximum": 10.0
+          "minimum": 10,
+          "maximum": 10,
+          "p95": 10
         },
         {
-          "median": 60.5,
-          "p95": 61.0,
-          "minimum": 60.0,
-          "maximum": 61.0
+          "median": 62.5,
+          "minimum": 60,
+          "maximum": 66,
+          "p95": 66
+        },
+        {
+          "median": 11.5,
+          "minimum": 10,
+          "maximum": 16,
+          "p95": 16
+        }
+      ]
+    },
+    "replay_speed": {
+      "ms": [
+        {
+          "median": 13.198898499999999,
+          "minimum": 11.470342,
+          "maximum": 15.267335,
+          "p95": 15.177928
+        },
+        {
+          "median": 7.833764,
+          "minimum": 6.219643,
+          "maximum": 10.151479,
+          "p95": 9.944799
+        }
+      ],
+      "cpu_ms": [
+        {
+          "median": 12.765,
+          "minimum": 11.121,
+          "maximum": 14.849,
+          "p95": 14.833
+        },
+        {
+          "median": 7.5205,
+          "minimum": 5.969,
+          "maximum": 9.778,
+          "p95": 9.772
+        }
+      ],
+      "rss_kib": [
+        {
+          "median": 7788.0,
+          "minimum": 7560,
+          "maximum": 9816,
+          "p95": 9808
+        },
+        {
+          "median": 3794.0,
+          "minimum": 3608,
+          "maximum": 3928,
+          "p95": 3920
         }
       ]
     },
@@ -86,55 +162,101 @@
       "samples": 100000,
       "example": []
     },
-    "guardStatus": {
-      "bytes": [
+    "status": {
+      "stdout_bytes": [
         44,
+        39,
         39
       ],
-      "same": false,
+      "identical": false,
       "ms": [
         {
-          "median": 32.3239585,
-          "p95": 35.444881,
-          "minimum": 22.597667,
-          "maximum": 37.83471
+          "median": 28.262265499999998,
+          "minimum": 23.187215,
+          "maximum": 34.274199,
+          "p95": 31.996051
         },
         {
-          "median": 0.958459,
-          "p95": 1.057862,
-          "minimum": 0.82861,
-          "maximum": 1.107939
+          "median": 1.050855,
+          "minimum": 0.908325,
+          "maximum": 1.389509,
+          "p95": 1.345511
+        },
+        {
+          "median": 0.9926155,
+          "minimum": 0.882768,
+          "maximum": 1.193946,
+          "p95": 1.191482
         }
       ],
       "cpu_ms": [
         {
-          "median": 31.958000000000002,
-          "p95": 35.082,
-          "minimum": 22.359,
-          "maximum": 37.406
+          "median": 27.908,
+          "minimum": 22.868,
+          "maximum": 33.902,
+          "p95": 31.617
         },
         {
-          "median": 0.8525,
-          "p95": 0.941,
-          "minimum": 0.757,
-          "maximum": 0.989
+          "median": 0.9165000000000001,
+          "minimum": 0.798,
+          "maximum": 1.188,
+          "p95": 1.173
+        },
+        {
+          "median": 0.8714999999999999,
+          "minimum": 0.779,
+          "maximum": 1.045,
+          "p95": 1.022
         }
       ],
       "rss_kib": [
         {
-          "median": 13348.0,
-          "p95": 13508.0,
-          "minimum": 13100.0,
-          "maximum": 13576.0
+          "median": 13450.0,
+          "minimum": 13212,
+          "maximum": 13628,
+          "p95": 13604
         },
         {
-          "median": 2650.0,
-          "p95": 2696.0,
-          "minimum": 2484.0,
-          "maximum": 2700.0
+          "median": 2644.0,
+          "minimum": 2332,
+          "maximum": 2708,
+          "p95": 2704
+        },
+        {
+          "median": 2584.0,
+          "minimum": 2184,
+          "maximum": 2584,
+          "p95": 2584
         }
       ],
-      "wins": 24
+      "rounds": 36,
+      "vs_stock": {
+        "wins": 36,
+        "paired_speedup": 27.96856388602913,
+        "interval": [
+          26.439273175951886,
+          29.14763608897799
+        ]
+      },
+      "vs_previous": {
+        "wins": 26,
+        "paired_speedup": 1.0742572859028512,
+        "interval": [
+          1.0209323958599827,
+          1.1097681863744695
+        ]
+      }
     }
+  },
+  "replay_speed_columns": [
+    "previous blood-battery-guard",
+    "current blood-battery-guard"
+  ],
+  "idle_method": "Six independent 30 s windows on AC. All three programs sampled every 3 s. Memory reports a median within each window. CPU and switches are per-window deltas.",
+  "transition_test": {
+    "elapsed_seconds": 18.0032060599915,
+    "samples": 7,
+    "identical": true,
+    "events": 2
   }
 }
