@@ -54,7 +54,7 @@ priv struct Options {
 priv struct LoadedConfig { settings: Settings, path: str, found: bool }
 
 pub fn main() -> u8 {
-    provide { std.sys.Clock.Live, std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.Clock.Live, Timer, DeepSleep, std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess, std.sys.SystemStdio } {
         try {
             run(parse_args(std.os.args())?)?
             0
@@ -163,17 +163,24 @@ priv fn watch(o: Options, settings: Settings)
     let supplies = supplies_or_fail(o.sysfs, settings)?
     let pause = std.time.nanos((settings.poll_seconds * 1.0e9).to_u64())
     let guard = Guard.new(settings.clone())
-    std.sys.Stdio.write_out("started: ${status_line(supplies.read(), settings.high_load_w)}\n")?
+    let reading = supplies.read()
+    std.sys.Stdio.write_out("started: ${status_line(reading, settings.high_load_w)}\n")?
     let taken: u64 = 0
     while true {
         let now = std.sys.Clock.now().to_f64() / 1.0e9
-        for event in guard.tick(now, supplies.read()) {
+        for event in guard.tick(now, reading) {
             // A notification that cannot be delivered must not stop the guard.
             let _ = announce(event, o.dry_run)?
         }
         taken = taken + 1
         if o.count is .Some(n) && taken >= n { return }
         std.sys.Clock.sleep(pause)
+        let power = supplies.power()
+        reading = if guard.wants_charge(power) {
+            supplies.read_charge(power)
+        } else {
+            Reading { power, percent: .None, watts: .None, energy_wh: .None }
+        }
     }
 }
 
@@ -188,11 +195,12 @@ priv fn replay(file: str, settings: Settings) needs { std.sys.Fs, std.sys.Stdio 
         std.sys.IoError { kind, .. } => { fail Failure { code: 2, message: "cannot read $file: $kind" } }
         std.Malformed { .. } => { fail Failure { code: 2, message: "$file is not UTF-8 text" } }
     }
-    let samples = try { parse_samples(text)? } catch {
+    // Nothing is printed until every line has parsed.
+    let report = try { replay_text(settings.clone(), text)? } catch {
         ReplayError { message } => { fail Failure { code: 2, message: "$file: $message" } }
     }
-    let events = run_samples(settings.clone(), samples)
-    std.sys.Stdio.write_out("${show_events(events)}events: ${events.len()}\n")?
+    report.text.push("events: ${report.events}\n")
+    std.sys.Stdio.write_out(report.text)?
 }
 
 /// Loads the settings. A bad file named with `--config` is an error; a bad file in the

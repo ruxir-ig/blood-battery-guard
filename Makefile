@@ -6,8 +6,9 @@ SOURCES := package.blood $(wildcard src/*.blood)
 
 build: $(BIN)
 
+# The guard is nearly always idle, so small code (less memory) beats fast code.
 $(BIN): $(SOURCES)
-	$(BLOOD) build --release -o ./$(BIN)
+	$(BLOOD) build --release --opt s -o ./$(BIN)
 
 test: build
 	$(BLOOD) test

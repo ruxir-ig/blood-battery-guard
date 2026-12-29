@@ -29,6 +29,15 @@ test "AC power without a charge rate is not called charging" {
     assert charger_event(.None).body == "On AC power."
 }
 
+test "battery values are wanted on AC only while a warning is active" {
+    let g = Guard.new(Settings {})
+    assert g.wants_charge(.Battery) && !g.wants_charge(.Ac) && !g.wants_charge(.Unknown)
+    for i in 0..5 { let _ = g.tick(i.to_f64() * 3.0, on_battery(40.0)) }
+    assert g.wants_charge(.Ac)
+    let _ = g.tick(15.0, Reading { power: .Ac, ..on_battery(19.0) })
+    assert !g.wants_charge(.Ac)
+}
+
 test "minutes round before they are split into hours" {
     assert show_minutes(.Some(34.4)) == "34 min"
     assert show_minutes(.Some(59.7)) == "1 h 00 min"

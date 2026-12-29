@@ -104,6 +104,12 @@ pub fn Guard.tick(mut g: Guard, now: f64, r: Reading) -> Vec<Event> {
     events
 }
 
+/// Whether a reading taken with this power source needs its battery values. On AC they only
+/// go into the charger message, and without a known source the reading is ignored.
+pub fn Guard.wants_charge(g: Guard, power: Power) -> bool {
+    match power { .Battery => true, .Ac => g.warned_at.is_some(), .Unknown => false }
+}
+
 /// Adds a sample, drops the ones that left the window, and averages the rest.
 priv fn Guard.average(mut g: Guard, now: f64, watts: Option<f64>) -> Option<f64> {
     if watts is .Some(w) { g.window.push(Draw { at: now, watts: w }) }

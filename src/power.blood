@@ -20,8 +20,9 @@ pub fn find_supplies(root: str, s: Settings) -> Option<Supplies> needs { std.sys
         match read_value(root, name, "type") ?? "" {
             "Battery" => {
                 // Mice and headsets report a battery too, with scope "Device".
-                let own = (read_value(root, name, "scope") ?? "") != "Device"
-                if battery.is_empty() && own { battery = name.clone() }
+                if battery.is_empty() && (read_value(root, name, "scope") ?? "") != "Device" {
+                    battery = name.clone()
+                }
             }
             "Mains" => mains.push(name.clone())
             "USB" => usb.push(name.clone())
@@ -41,17 +42,29 @@ pub fn find_supplies(root: str, s: Settings) -> Option<Supplies> needs { std.sys
     .Some(Supplies { root: root.clone(), battery: move battery, adapters: move adapters })
 }
 
-pub fn Supplies.read(s: Supplies) -> Reading needs { std.sys.Fs } {
-    let volts = s.micro("voltage_now")
+/// Everything there is to know now.
+pub fn Supplies.read(s: Supplies) -> Reading needs { std.sys.Fs } { s.read_charge(s.power()) }
+
+/// The battery values to go with `power`.
+pub fn Supplies.read_charge(s: Supplies, power: Power) -> Reading needs { std.sys.Fs } {
     Reading {
-        power: s.power()
+        power
         percent: s.percent()
-        watts: either(s.micro("power_now"), product(s.micro("current_now"), volts))
-        energy_wh: either(s.micro("energy_now"), product(s.micro("charge_now"), volts))
+        watts: s.scaled("power_now", "current_now")
+        energy_wh: s.scaled("energy_now", "charge_now")
     }
 }
 
-priv fn Supplies.power(s: Supplies) -> Power needs { std.sys.Fs } {
+/// The value of `direct`, or else `per_volt` times the voltage.
+priv fn Supplies.scaled(s: Supplies, direct: str, per_volt: str) -> Option<f64> needs { std.sys.Fs } {
+    if s.micro(direct) is .Some(x) { return .Some(x) }
+    match (s.micro(per_volt), s.micro("voltage_now")) {
+        (.Some(x), .Some(volts)) => .Some(x * volts)
+        _ => .None
+    }
+}
+
+pub fn Supplies.power(s: Supplies) -> Power needs { std.sys.Fs } {
     let offline = false
     for name in s.adapters {
         match read_value(s.root, name, "online") ?? "" {
@@ -83,16 +96,22 @@ priv fn Supplies.micro(s: Supplies, file: str) -> Option<f64> needs { std.sys.Fs
     .Some(if x < 0.0 { -x } else { x })
 }
 
-priv fn product(a: Option<f64>, b: Option<f64>) -> Option<f64> {
-    match (a, b) { (.Some(x), .Some(y)) => .Some(x * y), _ => .None }
-}
-
-priv fn either(a: Option<f64>, b: Option<f64>) -> Option<f64> { if a.is_some() { a } else { b } }
+/// Longer than any value read here.
+priv const VALUE_MAX: u64 = 64
 
 /// The trimmed contents of `root/device/file`; `.None` when unreadable or empty.
 priv fn read_value(root: str, device: str, file: str) -> Option<str> needs { std.sys.Fs } {
-    let path = std.path.join(std.path.join(root, device), file)
-    let text = std.sys.Fs.read_text(path) ?? ""
+    // One bounded read per value. Reading on to the end of the file, as `read_text` does,
+    // makes the kernel ask the firmware for some values a second time.
+    let raw = std.bytes.Bytes.with_capacity(VALUE_MAX)
+    try {
+        let fd = std.sys.Fs.open("$root/$device/$file", .Read)?
+        defer std.sys.Fs.close_quiet(move fd)
+        let _ = std.sys.Fs.read_some_max(fd, mut raw, VALUE_MAX)?
+    } catch {
+        std.sys.IoError { .. } => return .None
+    }
+    let text = raw.to_str() ?? ""
     let trimmed = text.trim()
     if trimmed.is_empty() { .None } else { .Some(move trimmed) }
 }

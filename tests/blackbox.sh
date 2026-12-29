@@ -276,6 +276,25 @@ put spare/capacity 52
 put spare/power_now 40000000
 run 0 --config "$custom" --count 5
 check 'live normal load notification' notify 1
+# Plug in, then unplug at 9%, while one loop runs. On AC the loop skips values it does not need.
+expected=0 rc=0
+timeout 5 "$bin" --sysfs "$sys" --config "$custom" --dry-run --count 24 >"$out" 2>"$err" &
+loop=$!
+sleep 0.9
+put spare/power_now 19000000
+put line/online 1
+sleep 0.6
+put spare/capacity 9
+put line/online 0
+wait "$loop" || rc=$?
+grep -v '^started: ' "$out" | sed 's/ :: Drawing.*//' >"$tmp/events"
+mv "$tmp/events" "$out"
+check 'loop follows plug and unplug' exact '[dry-run] [normal] Heavy load on battery
+[dry-run] [normal] Charger connected :: Battery is charging at 19.0 W.
+[dry-run] [critical] Battery 9% :: Plug in the charger now.
+[dry-run] [critical] Battery 9% :: Plug in the charger now.'
+put spare/capacity 52
+put spare/power_now 40000000
 FAIL_BUS=1
 run 1 --test
 check 'failed sample' test -s "$LOG"

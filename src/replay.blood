@@ -6,44 +6,88 @@ namespace battery_guard
 
 @derive(Show) pub struct ReplayError { pub message: str }
 
-/// Parses `seconds,ac,percent,watts,energy_wh` lines; an empty field or `-` is a missing reading.
-pub fn parse_samples(text: str) -> Vec<Sample> fails { ReplayError } {
-    let samples: Vec<Sample> = []
+pub struct ReplayReport { pub text: str, pub events: u64 }
+
+/// Runs `seconds,ac,percent,watts,energy_wh` lines through the guard as they are parsed.
+pub fn replay_text(move settings: Settings, text: str) -> ReplayReport fails { ReplayError } {
+    let guard = Guard.new(move settings)
+    let report = ReplayReport { text: "", events: 0 }
     let line: u64 = 0
     let last = 0.0
-    for raw in text.lines() {
+    let start: u64 = 0
+    while start < text.len() {
+        let end = std.bytes.find_byte(text, start, text.len(), 10)
+        let entry = trimmed(text[start..end])
+        start = end + 1
         line = line + 1
-        let entry = raw.trim()
-        if entry.is_empty() || entry.starts_with("#") || entry.starts_with("seconds") { continue }
-        let f = [field.trim() for field in entry.split(",")]
-        if f.len() != 5 {
-            fail ReplayError { message: "line $line: expected seconds,ac,percent,watts,energy_wh" }
+        if skipped(entry) { continue }
+        let s = parse_sample(entry, line, last)?
+        last = s.at
+        for event in guard.tick(s.at, s.reading) {
+            report.events = report.events + 1
+            push_event(mut report.text, s.at, event)
         }
-        let .Some(at) = amount(f[0], "seconds", line)? else {
-            fail ReplayError { message: "line $line: seconds is required" }
-        }
-        if !samples.is_empty() && at < last {
-            fail ReplayError { message: "line $line: seconds went backwards" }
-        }
-        last = at
-        let power: Power = match f[1] {
-            "1" => .Ac
-            "0" => .Battery
-            "" | "-" => .Unknown
-            _ => { fail ReplayError { message: "line $line: ac must be 1, 0 or -" } }
-        }
-        samples.push(Sample {
-            at
-            reading: Reading {
-                power
-                percent: percent(f[2], line)?
-                watts: amount(f[3], "watts", line)?
-                energy_wh: amount(f[4], "energy_wh", line)?
-            }
-        })
     }
-    samples
+    report
 }
+
+/// Blank lines, comments and the header.
+priv fn skipped(entry: str) -> bool {
+    if entry.is_empty() { return true }
+    let first = entry.byte(0)
+    first == 35 || (first == 115 && entry.starts_with("seconds"))
+}
+
+/// An empty field or `-` is a missing reading. `last` is the previous line's time.
+priv fn parse_sample(entry: str, line: u64, last: f64) -> Sample fails { ReplayError } {
+    // Where each of the five fields ends.
+    let ends: [u64; 5] = [entry.len(); 5]
+    let commas: u64 = 0
+    let bytes: [u8] = entry
+    for i in 0..bytes.len() {
+        if bytes[i] != 44 { continue }
+        if commas < 4 { ends[commas] = i }
+        commas = commas + 1
+    }
+    if commas != 4 {
+        fail ReplayError { message: "line $line: expected seconds,ac,percent,watts,energy_wh" }
+    }
+    let .Some(at) = amount(field(entry, ends, 0), "seconds", line)? else {
+        fail ReplayError { message: "line $line: seconds is required" }
+    }
+    if at < last { fail ReplayError { message: "line $line: seconds went backwards" } }
+    let power: Power = match field(entry, ends, 1) {
+        "1" => .Ac
+        "0" => .Battery
+        "" | "-" => .Unknown
+        _ => { fail ReplayError { message: "line $line: ac must be 1, 0 or -" } }
+    }
+    Sample {
+        at
+        reading: Reading {
+            power
+            percent: percent(field(entry, ends, 2), line)?
+            watts: amount(field(entry, ends, 3), "watts", line)?
+            energy_wh: amount(field(entry, ends, 4), "energy_wh", line)?
+        }
+    }
+}
+
+priv fn field(entry: str, ends: [u64; 5], i: u64) -> view str from { entry } {
+    let start = if i == 0 { 0 } else { ends[i - 1] + 1 }
+    trimmed(entry[start..ends[i]])
+}
+
+/// `trim_view`, with a shortcut for text that has nothing to trim.
+@inline
+priv fn trimmed(s: view str) -> view str from { s } {
+    let b: [u8] = s
+    if b.len() > 0 && is_graphic(b[0]) && is_graphic(b[b.len() - 1]) { return s }
+    std.text.trim_view(s)
+}
+
+@inline
+priv fn is_graphic(b: u8) -> bool { b > 32 && b < 127 }
 
 priv fn amount(field: str, name: str, line: u64) -> Option<f64> fails { ReplayError } {
     if field.is_empty() || field == "-" { return .None }
@@ -59,9 +103,9 @@ priv fn percent(field: str, line: u64) -> Option<u64> fails { ReplayError } {
     fail ReplayError { message: "line $line: percent must be a whole number from 0 to 100, not `$field`" }
 }
 
-pub struct TimedEvent { pub at: f64, pub event: Event }
+priv struct TimedEvent { at: f64, event: Event }
 
-pub fn run_samples(move settings: Settings, samples: Vec<Sample>) -> Vec<TimedEvent> {
+priv fn run_samples(move settings: Settings, samples: Vec<Sample>) -> Vec<TimedEvent> {
     let guard = Guard.new(move settings)
     let out: Vec<TimedEvent> = []
     for s in samples {
@@ -72,11 +116,9 @@ pub fn run_samples(move settings: Settings, samples: Vec<Sample>) -> Vec<TimedEv
     out
 }
 
-/// One `t=69.0 [critical] ...` line per event.
-pub fn show_events(events: Vec<TimedEvent>) -> str {
-    let out = ""
-    for e in events { out.push("t=${std.text.fmt_f64_fixed(e.at, 1)} ${e.event.line()}\n") }
-    out
+/// One `t=69.0 [critical] ...` line.
+priv fn push_event(mut out: str, at: f64, event: Event) {
+    out.push("t=${std.text.fmt_f64_fixed(at, 1)} ${event.line()}\n")
 }
 
 /// Builds a scenario at the default 3 s polling rate, draining the battery as it goes.
@@ -148,7 +190,7 @@ pub fn selftest() -> SelftestReport {
 priv fn SelftestReport.check(mut r: SelftestReport, name: str, s: Script, want: Vec<str>) -> u64 {
     let events = run_samples(Settings {}, s.samples)
     let got = [e.event.summary.clone() for e in events]
-    r.text.push(show_events(events))
+    for e in events { push_event(mut r.text, e.at, e.event) }
     if got == want {
         r.text.push("ok   $name\n")
         return 1
