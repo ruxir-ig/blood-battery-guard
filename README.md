@@ -44,25 +44,27 @@ Only the keys above are supported, one per line. The polling interval must be at
 
 ## Memory and alert checks
 
-![The current guard used 2.55 MiB of resident memory versus 13.35 MiB for the Python original.](docs/benchmark.png)
+![blood-battery-guard. 80.2% less memory replaying 300,000 readings. Median peak resident memory. Current Blood 2.46 MiB, Previous Blood 12.43 MiB. No alerts in this trace. Idle RAM rose by 0.11 MiB. 18 pairs  /  replay.](docs/benchmark.png)
 
-On AC power the guard checks the adapter every three seconds. If there is no active warning, it can skip reading charge, energy and drain until they matter again. The Linux timer now sleeps until the next poll in one call. This keeps the same polling interval while reducing voluntary context switches.
+Replay reads 64 KiB at a time. On a 300,000-reading trace without alerts, peak resident memory fell from 12.43 to 2.46 MiB across 18 pairs. Replay still holds generated alerts in memory. A separate 50,000-reading trace with alerts took 13.11 then 11.63 ms across 24 pairs.
 
-| Measurement | Python | Previous Blood | Current Blood |
+**Everyday monitoring** showed a different result. Idle resident memory rose slightly compared with the previous Blood build. It stayed 80.8% below the original Python guard. These tests do not measure battery life.
+
+| Measurement | Python | Before | After |
 |---|---:|---:|---:|
-| Idle RSS, MiB | 13.35 | 2.77 | 2.55 |
-| Idle PSS, MiB | 7.22 | 0.75 | 0.60 |
-| CPU per 30 s, ms | 3.911 | 5.231 | 2.137 |
-| Voluntary switches per 30 s | 10.0 | 62.5 | 11.5 |
-| One-shot status, ms | 28.26 | 1.05 | 0.99 |
+| Resident memory, MiB | 13.33 | 2.44 | 2.55 |
+| Proportional memory, MiB | 7.04 | 0.49 | 0.60 |
+| CPU per 30 s, ms | 5.466 | 2.056 | 2.099 |
+| Voluntary switches per 30 s | 10.0 | 18.5 | 19.0 |
+| Status, ms | 28.998 | 1.005 | 0.976 |
 
-Resident memory fell **80.9% compared with Python** and 7.6% compared with [the previous Blood build](https://github.com/ruxir-ig/blood-battery-guard/tree/22d0acedc1eaca803c98d845177c206d7edbca41). Idle CPU time fell 59.1% from the previous build. CPU time can vary across runs. These measurements cannot establish a battery-life gain.
+All three monitors ran together on AC for six 30-second windows, with a three-second polling interval and desktop delivery disabled. The table gives medians. One-shot status runs separately over 36 rounds and the Python wording differs.
 
-I ran all three monitors together on a Core i7-13620H laptop running CachyOS. Each of six 30-second windows started with fresh processes and a one-second settling period. I sampled memory every three seconds and measured CPU time and voluntary switches over each window. All used the same settings with desktop delivery disabled. Status time covers a separate command with 36 rounds per tool. The Python version prints different wording.
+In 500 simulated traces with 100,000 readings, all 7,838 alerts matched Python on time, title and urgency. Both Blood builds produced identical replay output and passed a simulated charger transition at the normal polling interval.
 
-In 500 simulated traces with 100,000 readings, all 7,838 alerts agreed with the Python monitor on time, title and urgency. Both Blood builds produced byte-identical replay output. In a separate 50,000-reading test, replay time went from 13.20 to 7.83 ms over 24 alternating pairs.
+The Linux build uses libc’s `clock_nanosleep` and can fall back to `poll`. A sandbox blocking both may cause the standard clock to spin while waiting.
 
-The Linux build uses libc’s `clock_nanosleep` and can fall back to `poll` when the first call is unavailable. A sandbox denying both calls may cause the standard clock to spin while waiting.
+Measurements include the [starting build](https://github.com/ruxir-ig/blood-battery-guard/tree/f1aced7d04de28d0cd4c394d66ed38b28e6dedb7) and the updated build on a Core i7-13620H running CachyOS and Blood 0.0.25. See [five optimization rounds](bench/rounds.md) for the changes and rejected experiments.
 
 ## Run it in a desktop session
 

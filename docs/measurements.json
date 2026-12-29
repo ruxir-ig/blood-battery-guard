@@ -1,93 +1,93 @@
 {
-  "tested_commit": "747c886d4162ff033dcd4e9194a3dccbcab1a5f2",
-  "previous_commit": "22d0acedc1eaca803c98d845177c206d7edbca41",
-  "system": "CachyOS Linux 7.4 x86-64, Core i7-13620H, balanced on AC, Blood 0.0.25, Clang 23.1.7",
+  "tested_commit": "cea740893e917f93a27d00f5a6ed599a3b762374",
+  "previous_commit": "f1aced7d04de28d0cd4c394d66ed38b28e6dedb7",
+  "system": "CachyOS, Linux 7.4 x86-64, Core i7-13620H on AC, Blood 0.0.25, Clang 23.1.7",
   "column_order": [
-    "Original Python 3.14 guard",
+    "Python 3.14 guard",
     "previous blood-battery-guard",
     "current blood-battery-guard"
   ],
-  "units": "Times in ms. RSS, PSS and Private_Dirty in KiB. Pattern bytes exclude the newline. Paired speedups use baseline / current per round. Intervals use 5,000 bootstrap samples of the paired median.",
+  "units": "Milliseconds, KiB for RSS and PSS, GiB/s for transfer rates. Pattern length excludes newline. Terminal updates exclude first frame. Intervals use paired bootstrap medians.",
   "results": {
     "idle": {
       "Rss": [
         {
-          "median": 13672.0,
-          "minimum": 13596.0,
-          "maximum": 13692.0,
-          "p95": 13692.0
+          "median": 13646.0,
+          "minimum": 13584.0,
+          "maximum": 13712.0,
+          "p95": 13712.0
         },
         {
-          "median": 2832.0,
-          "minimum": 2828.0,
-          "maximum": 2832.0,
-          "p95": 2832.0
+          "median": 2500.0,
+          "minimum": 2484.0,
+          "maximum": 2504.0,
+          "p95": 2504.0
         },
         {
           "median": 2616.0,
           "minimum": 2612.0,
-          "maximum": 2620.0,
-          "p95": 2620.0
+          "maximum": 2616.0,
+          "p95": 2616.0
         }
       ],
       "Pss": [
         {
-          "median": 7392.0,
-          "minimum": 7234.5,
-          "maximum": 7436.0,
-          "p95": 7436.0
+          "median": 7212.25,
+          "minimum": 7047.0,
+          "maximum": 7403.0,
+          "p95": 7403.0
         },
         {
-          "median": 768.0,
-          "minimum": 764.0,
-          "maximum": 768.0,
-          "p95": 768.0
+          "median": 500.0,
+          "minimum": 493.0,
+          "maximum": 504.5,
+          "p95": 504.5
         },
         {
-          "median": 615.0,
+          "median": 616.0,
           "minimum": 611.0,
-          "maximum": 619.0,
-          "p95": 619.0
+          "maximum": 617.0,
+          "p95": 617.0
         }
       ],
       "Private_Dirty": [
         {
           "median": 6292.0,
           "minimum": 6292.0,
-          "maximum": 6296.0,
-          "p95": 6296.0
+          "maximum": 6292.0,
+          "p95": 6292.0
         },
         {
-          "median": 752.0,
-          "minimum": 748.0,
-          "maximum": 752.0,
-          "p95": 752.0
+          "median": 484.0,
+          "minimum": 476.0,
+          "maximum": 488.0,
+          "p95": 488.0
         },
         {
           "median": 600.0,
           "minimum": 596.0,
-          "maximum": 604.0,
-          "p95": 604.0
+          "maximum": 600.0,
+          "p95": 600.0
         }
       ],
       "cpu_ms": [
         {
-          "median": 3.9107825,
-          "minimum": 1.87976,
-          "maximum": 4.669974,
-          "p95": 4.669974
+          "median": 5.46557,
+          "minimum": 4.197929,
+          "maximum": 7.748861,
+          "p95": 7.748861
         },
         {
-          "median": 5.231453500000001,
-          "minimum": 4.158485,
-          "maximum": 7.052167,
-          "p95": 7.052167
+          "median": 2.0563105,
+          "minimum": 1.460327,
+          "maximum": 2.378566,
+          "p95": 2.378566
         },
         {
-          "median": 2.1373245,
-          "minimum": 1.207346,
-          "maximum": 2.354662,
-          "p95": 2.354662
+          "median": 2.0986190000000002,
+          "minimum": 1.700566,
+          "maximum": 2.238811,
+          "p95": 2.238811
         }
       ],
       "switches": [
@@ -98,60 +98,60 @@
           "p95": 10
         },
         {
-          "median": 62.5,
-          "minimum": 60,
-          "maximum": 66,
-          "p95": 66
+          "median": 18.5,
+          "minimum": 10,
+          "maximum": 35,
+          "p95": 35
         },
         {
-          "median": 11.5,
+          "median": 19.0,
           "minimum": 10,
-          "maximum": 16,
-          "p95": 16
+          "maximum": 35,
+          "p95": 35
         }
       ]
     },
     "replay_speed": {
       "ms": [
         {
-          "median": 13.198898499999999,
-          "minimum": 11.470342,
-          "maximum": 15.267335,
-          "p95": 15.177928
+          "median": 13.1102965,
+          "minimum": 6.599054,
+          "maximum": 14.369763,
+          "p95": 13.806096
         },
         {
-          "median": 7.833764,
-          "minimum": 6.219643,
-          "maximum": 10.151479,
-          "p95": 9.944799
+          "median": 11.6330475,
+          "minimum": 7.008758,
+          "maximum": 13.385663,
+          "p95": 12.997223
         }
       ],
       "cpu_ms": [
         {
-          "median": 12.765,
-          "minimum": 11.121,
-          "maximum": 14.849,
-          "p95": 14.833
+          "median": 12.6615,
+          "minimum": 6.231,
+          "maximum": 13.755,
+          "p95": 13.23
         },
         {
-          "median": 7.5205,
-          "minimum": 5.969,
-          "maximum": 9.778,
-          "p95": 9.772
+          "median": 11.066,
+          "minimum": 6.825,
+          "maximum": 12.815,
+          "p95": 12.378
         }
       ],
       "rss_kib": [
         {
-          "median": 7788.0,
-          "minimum": 7560,
-          "maximum": 9816,
-          "p95": 9808
+          "median": 3626.0,
+          "minimum": 3452,
+          "maximum": 3884,
+          "p95": 3772
         },
         {
-          "median": 3794.0,
-          "minimum": 3608,
-          "maximum": 3928,
-          "p95": 3920
+          "median": 2904.0,
+          "minimum": 2704,
+          "maximum": 3096,
+          "p95": 3032
         }
       ]
     },
@@ -171,60 +171,60 @@
       "identical": false,
       "ms": [
         {
-          "median": 28.262265499999998,
-          "minimum": 23.187215,
-          "maximum": 34.274199,
-          "p95": 31.996051
+          "median": 28.997751,
+          "minimum": 23.983329,
+          "maximum": 45.36931,
+          "p95": 39.737599
         },
         {
-          "median": 1.050855,
-          "minimum": 0.908325,
-          "maximum": 1.389509,
-          "p95": 1.345511
+          "median": 1.0049774999999999,
+          "minimum": 0.637214,
+          "maximum": 1.473848,
+          "p95": 1.388134
         },
         {
-          "median": 0.9926155,
-          "minimum": 0.882768,
-          "maximum": 1.193946,
-          "p95": 1.191482
+          "median": 0.9759504999999999,
+          "minimum": 0.65813,
+          "maximum": 1.351611,
+          "p95": 1.33943
         }
       ],
       "cpu_ms": [
         {
-          "median": 27.908,
-          "minimum": 22.868,
-          "maximum": 33.902,
-          "p95": 31.617
+          "median": 28.6705,
+          "minimum": 23.742,
+          "maximum": 44.621,
+          "p95": 39.239
         },
         {
-          "median": 0.9165000000000001,
-          "minimum": 0.798,
-          "maximum": 1.188,
-          "p95": 1.173
+          "median": 0.886,
+          "minimum": 0.562,
+          "maximum": 1.248,
+          "p95": 1.177
         },
         {
-          "median": 0.8714999999999999,
-          "minimum": 0.779,
-          "maximum": 1.045,
-          "p95": 1.022
+          "median": 0.8745,
+          "minimum": 0.603,
+          "maximum": 1.203,
+          "p95": 1.129
         }
       ],
       "rss_kib": [
         {
-          "median": 13450.0,
-          "minimum": 13212,
-          "maximum": 13628,
-          "p95": 13604
+          "median": 13400.0,
+          "minimum": 13044,
+          "maximum": 13572,
+          "p95": 13556
         },
         {
-          "median": 2644.0,
-          "minimum": 2332,
-          "maximum": 2708,
-          "p95": 2704
+          "median": 2404.0,
+          "minimum": 2232,
+          "maximum": 2472,
+          "p95": 2472
         },
         {
-          "median": 2584.0,
-          "minimum": 2184,
+          "median": 2578.0,
+          "minimum": 2176,
           "maximum": 2584,
           "p95": 2584
         }
@@ -232,31 +232,144 @@
       "rounds": 36,
       "vs_stock": {
         "wins": 36,
-        "paired_speedup": 27.96856388602913,
+        "paired_speedup": 29.025736431531186,
         "interval": [
-          26.439273175951886,
-          29.14763608897799
+          27.66080526188974,
+          30.51599853568915
         ]
       },
       "vs_previous": {
-        "wins": 26,
-        "paired_speedup": 1.0742572859028512,
+        "wins": 20,
+        "paired_speedup": 1.010102230507219,
         "interval": [
-          1.0209323958599827,
-          1.1097681863744695
+          0.9580421726535314,
+          1.081364090260802
         ]
       }
     }
   },
   "replay_speed_columns": [
-    "previous blood-battery-guard",
-    "current blood-battery-guard"
+    "previous Blood",
+    "current Blood"
   ],
-  "idle_method": "Six independent 30 s windows on AC. All three programs sampled every 3 s. Memory reports a median within each window. CPU and switches are per-window deltas.",
-  "transition_test": {
-    "elapsed_seconds": 18.0032060599915,
+  "plug_in": {
+    "elapsed_seconds": 18.004349069000455,
     "samples": 7,
     "identical": true,
     "events": 2
+  },
+  "supplementary": {
+    "replay-large": {
+      "rounds": 18,
+      "ms": [
+        29.030431,
+        26.051493
+      ],
+      "cpu_ms": [
+        28.747,
+        25.842
+      ],
+      "rss_kib": [
+        12732.0,
+        2520.0
+      ],
+      "out_bytes": [
+        10.0,
+        10.0
+      ]
+    }
+  },
+  "method": "Warm medians. Supplementary regex, prefix and replay results use only previous and current Blood, in that order. Watcher CPU excludes the command and is in microseconds per update. Btrfs permits sharing and excludes destination sync. The small-write CPU figure covers the relay only.",
+  "paired_vs_previous": {
+    "status/status/ms": {
+      "rounds": 36,
+      "wins": 20,
+      "relative_speed": 1.010102230507219,
+      "low": 0.9637213032493203,
+      "high": 1.0812273106865211,
+      "previous": 1.0049774999999999,
+      "current": 0.9759504999999999
+    },
+    "status/status/cpu_ms": {
+      "rounds": 36,
+      "wins": 19,
+      "relative_speed": 1.0181492842535786,
+      "low": 0.9354187689202826,
+      "high": 1.0985442329227324,
+      "previous": 0.886,
+      "current": 0.8745
+    },
+    "status/status/rss_kib": {
+      "rounds": 36,
+      "wins": 2,
+      "relative_speed": 0.9341071668942176,
+      "low": 0.9317851854700689,
+      "high": 0.9554140127388535,
+      "previous": 2404.0,
+      "current": 2578.0
+    },
+    "replay/ms": {
+      "rounds": 24,
+      "wins": 17,
+      "relative_speed": 1.0604428981431662,
+      "low": 1.009532138975858,
+      "high": 1.09720333672217,
+      "previous": 13.1102965,
+      "current": 11.6330475
+    },
+    "replay/cpu_ms": {
+      "rounds": 24,
+      "wins": 18,
+      "relative_speed": 1.0649861156340472,
+      "low": 1.0265752250321476,
+      "high": 1.0924176665815675,
+      "previous": 12.6615,
+      "current": 11.066
+    },
+    "replay/rss_kib": {
+      "rounds": 24,
+      "wins": 24,
+      "relative_speed": 1.2520661157024793,
+      "low": 1.2223719676549865,
+      "high": 1.2774647887323944,
+      "previous": 3626.0,
+      "current": 2904.0
+    },
+    "extra/replay-large/ms": {
+      "rounds": 18,
+      "wins": 16,
+      "relative_speed": 1.1553759604449545,
+      "low": 1.1059119326314972,
+      "high": 1.2295344815512577,
+      "previous": 29.030431,
+      "current": 26.051493
+    },
+    "extra/replay-large/cpu_ms": {
+      "rounds": 18,
+      "wins": 16,
+      "relative_speed": 1.1521214684351593,
+      "low": 1.1060825077219711,
+      "high": 1.2286809258537792,
+      "previous": 28.747,
+      "current": 25.842
+    },
+    "extra/replay-large/rss_kib": {
+      "rounds": 18,
+      "wins": 18,
+      "relative_speed": 5.253895836161043,
+      "low": 5.046926422488431,
+      "high": 6.102167182662539,
+      "previous": 12732.0,
+      "current": 2520.0
+    },
+    "extra/replay-large/out_bytes": {
+      "rounds": 18,
+      "wins": 0,
+      "relative_speed": 1.0,
+      "low": 1.0,
+      "high": 1.0,
+      "previous": 10.0,
+      "current": 10.0
+    }
   }
 }
